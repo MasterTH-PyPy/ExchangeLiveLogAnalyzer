@@ -61,7 +61,8 @@ internal sealed class LivePanel : UserControl
         foreach (var (t, w) in new[] { ("Zeit", 140), ("Server", 90), ("Quelle", 140), ("IP", 120), ("Benutzer", 150), ("Methode", 80), ("Status", 60), ("ms", 60), ("Größe", 75), ("Angriff", 170), ("Ziel", 700) })
             _list.Columns.Add(t, LogicalToDeviceUnits(w));
         Ui.DoubleBuffer(_list);
-        _list.RetrieveVirtualItem += (_, e) => e.Item = Item(_view[e.ItemIndex]);
+        // Beim Verkleinern der Liste fragt Windows noch Zeilen mit altem Index ab, dafür gibt es eine Leerzeile.
+        _list.RetrieveVirtualItem += (_, e) => e.Item = e.ItemIndex < _view.Count ? Item(_view[e.ItemIndex]) : new ListViewItem(new string[_list.Columns.Count].Select(_ => "").ToArray());
         _list.SelectedIndexChanged += (_, _) =>
         {
             if (_syncing || _list.SelectedIndices.Count == 0) return;
