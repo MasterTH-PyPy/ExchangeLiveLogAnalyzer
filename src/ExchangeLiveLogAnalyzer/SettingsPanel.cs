@@ -22,8 +22,8 @@ internal sealed class SettingsPanel : UserControl
     {
         _app = app;
         var c = app.Config;
-        _servers = new BindingList<ExchangeServer>(c.Servers);
-        _sources = new BindingList<SourceTemplate>(c.Sources);
+        _servers = new BindingList<ExchangeServer>([.. c.Servers]);
+        _sources = new BindingList<SourceTemplate>([.. c.Sources]);
 
         Ui.Col(_sg, nameof(ExchangeServer.Enabled), "Aktiv", 50, check: true);
         Ui.Col(_sg, nameof(ExchangeServer.Name), "Name", 110);
@@ -92,6 +92,8 @@ internal sealed class SettingsPanel : UserControl
         var proxies = _proxies.Text.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         if (new IpList(proxies).Invalid is { Count: > 0 } bad) { Ui.Error(this, "Ungültige Proxy-Adresse: " + string.Join(", ", bad)); return false; }
         var c = _app.Config;
+        // Listen als Ganzes austauschen: Hintergrundthreads lesen sie gleichzeitig.
+        c.Servers = [.. _servers]; c.Sources = [.. _sources];
         c.TrustedProxies = proxies;
         c.ForwardedForField = _xff.Text.Trim();
         c.AdServer = _dc.Text.Trim(); c.AdUser = _user.Text.Trim(); c.AdPasswordEnc = AppState.Protect(_pw.Text);

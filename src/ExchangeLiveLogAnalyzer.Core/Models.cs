@@ -45,6 +45,11 @@ public sealed class LogEvent
     public long Win32 { get; set; }
     public string UserAgent { get; set; } = "";
     public long DurationMs { get; set; } = -1;
+    /// <summary>Zum Server gesendete Bytes, -1 = nicht im Log.</summary>
+    public long BytesIn { get; set; } = -1;
+    /// <summary>Vom Server gesendete Bytes, -1 = nicht im Log.</summary>
+    public long BytesOut { get; set; } = -1;
+    public long Bytes => BytesIn < 0 && BytesOut < 0 ? -1 : Math.Max(0, BytesIn) + Math.Max(0, BytesOut);
     public string Raw { get; set; } = "";
     public string File { get; set; } = "";
     public FieldSchema? Schema { get; set; }
@@ -59,6 +64,21 @@ public sealed class LogEvent
         _ => EventLevel,
     };
     public Severity EventLevel { get; set; }
+
+    /// <summary>Von der Angriffserkennung markiert.</summary>
+    public bool IsAttack { get; private set; }
+    public Severity AttackLevel { get; private set; }
+    /// <summary>Getroffene Regeln, durch ", " getrennt.</summary>
+    public string Attack { get; private set; } = "";
+    public string AttackCategory { get; private set; } = "";
+
+    public void MarkAttack(string title, string category, Severity level)
+    {
+        if (!Attack.Contains(title, StringComparison.Ordinal)) Attack = Attack.Length == 0 ? title : Attack + ", " + title;
+        if (!AttackCategory.Contains(category, StringComparison.Ordinal)) AttackCategory = AttackCategory.Length == 0 ? category : AttackCategory + ", " + category;
+        if (level > AttackLevel) AttackLevel = level;
+        IsAttack = true;
+    }
 
     public string Get(string field)
     {

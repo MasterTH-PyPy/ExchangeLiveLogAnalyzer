@@ -47,12 +47,61 @@ public sealed class SourceTemplate
     ];
 }
 
+public sealed class Thresholds
+{
+    public int WindowMinutes { get; set; } = 10;
+    public int BruteForceFailures { get; set; } = 15;
+    public int SprayUsers { get; set; } = 6;
+    public int DistributedIpsPerUser { get; set; } = 8;
+    public int ScanNotFound { get; set; } = 60;
+    public int RelayAttempts { get; set; } = 3;
+    public int MailBurstRecipients { get; set; } = 300;
+}
+
+public enum FirewallType { OPNsense, PfSense, SophosXG }
+
+public sealed class FirewallTarget
+{
+    public bool Enabled { get; set; } = true;
+    public string Name { get; set; } = "";
+    public FirewallType Type { get; set; }
+    /// <summary>z. B. https://10.0.0.1 oder https://10.0.0.1:4444 (Sophos).</summary>
+    public string Url { get; set; } = "";
+    /// <summary>OPNsense: API-Key, Sophos: Benutzer, pfSense: leer.</summary>
+    public string User { get; set; } = "";
+    /// <summary>Verschlüsselt: OPNsense API-Secret, pfSense API-Key, Sophos Kennwort.</summary>
+    public string SecretEnc { get; set; } = "";
+    /// <summary>Alias bzw. IP-Hostgruppe.</summary>
+    public string Alias { get; set; } = "ELLA_Blocklist";
+    /// <summary>Interface bzw. Zone (Sophos).</summary>
+    public string Interface { get; set; } = "wan";
+    /// <summary>SHA-256 eines ausdrücklich akzeptierten Zertifikats (selbstsigniert).</summary>
+    public string CertSha256 { get; set; } = "";
+}
+
+public sealed class BlockSettings
+{
+    public bool AutoBlock { get; set; }
+    /// <summary>Probelauf: Sperren werden nur angezeigt, nicht an Firewalls gesendet.</summary>
+    public bool DryRun { get; set; } = true;
+    public Severity MinSeverity { get; set; } = Severity.High;
+    public int DurationHours { get; set; } = 24;
+    public int MaxAutoPerHour { get; set; } = 50;
+}
+
 public sealed class AppConfig
 {
     public List<ExchangeServer> Servers { get; set; } = [];
     public List<SourceTemplate> Sources { get; set; } = SourceTemplate.Defaults();
     public List<string> TrustedProxies { get; set; } = [];
     public string ForwardedForField { get; set; } = "X-Forwarded-For";
+    /// <summary>Wird nie gesperrt, zusätzlich zu privaten Netzen, Proxys und den Exchange-Servern.</summary>
+    public List<string> Whitelist { get; set; } = [];
+    public Thresholds Thresholds { get; set; } = new();
+    public List<ExcludeRule> Excludes { get; set; } = [];
+    public bool ExcludesActive { get; set; } = true;
+    public BlockSettings Block { get; set; } = new();
+    public List<FirewallTarget> Firewalls { get; set; } = [];
     public int PollMs { get; set; } = 1000;
     public int BackfillKb { get; set; } = 256;
     public int MaxEvents { get; set; } = 200_000;

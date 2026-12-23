@@ -14,6 +14,10 @@ internal sealed class AppState
 
     public AppConfig Config { get; }
     public string? LoadError { get; }
+    public FindingStore Findings { get; } = new();
+    public TrafficStore Traffic { get; } = new();
+    public BlockManager Blocks { get; }
+    public static string RulesPath => Path.Combine(Folder, "rules.json");
     /// <summary>Server oder Quellen haben sich geändert.</summary>
     public event Action? ConfigChanged;
 
@@ -27,6 +31,42 @@ internal sealed class AppState
             Config = new AppConfig();
             try { File.Copy(ConfigPath, ConfigPath + ".defekt", true); } catch (IOException) { }
         }
+        var blocks = Path.Combine(Folder, "blocks.json");
+        IFirewall Fw(FirewallTarget t) => Firewalls.Create(t, Unprotect(t.SecretEnc));
+        try { Blocks = new BlockManager(Config, blocks, Fw); }
+        catch (System.Text.Json.JsonException ex)
+        {
+            LoadError = "Sperrliste: " + ex.Message;
+            File.Move(blocks, blocks + ".defekt", true);
+            Blocks = new BlockManager(Config, blocks, Fw);
+        }
+        Blocks.Start();
+    }
+
+    /// <summary>Neue Erkennungsinstanz. Nur beim Live-Mitlesen wird automatisch gesperrt, nie beim Import alter Logs.</summary>
+    public DetectionEngine CreateDetector(bool live, out string? ruleError)
+    {
+        var d = new DetectionEngine(RuleSet.Load(RulesPath, out ruleError), Config.Thresholds, new IpList(Config.Whitelist), Findings);
+        if (live) d.Hit += (f, e) => { if (e.ClientIp.Length > 0) Blocks.TryAuto(f, e, d.HasRecentSuccess(e.ClientIp)); };
+        return d;
+    }
+
+    /// <summary>Speichert Anzeigeeinstellungen, ohne das Mitlesen neu zu starten.</summary>
+    public void SaveQuiet() => Config.Save(ConfigPath);
+
+    /// <summary>Sperrt nach Rückfrage. Liefert false, wenn abgelehnt oder abgebrochen.</summary>
+    public bool AskBlock(IWin32Window owner, string ip, string reason, bool verified)
+    {
+        if (ip.Length == 0) return false;
+        if (Blocks.Protected(ip) is { } p) { Ui.Error(owner, $"{ip} wird nicht gesperrt: {p}."); return false; }
+        var b = Config.Block;
+        int n = Config.Firewalls.Count(f => f.Enabled);
+        if (!b.DryRun && n == 0) { Ui.Error(owner, "Keine aktive Firewall eingerichtet (Reiter „Firewall“)."); return false; }
+        var t = $"{ip} für {b.DurationHours} Stunden sperren?\n\n" + (b.DryRun ? "Probelauf ist aktiv: Es wird nichts an die Firewalls gesendet." : $"Die Sperre geht an {n} Firewall(s).")
+            + (verified ? "" : "\n\nAchtung: Diese IP stammt aus einem Logfeld, das der Client möglicherweise selbst setzen konnte.");
+        if (MessageBox.Show(owner, t, "IP sperren", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return false;
+        if (Blocks.Block(ip, reason, false, b.DurationHours) is { } err) { Ui.Error(owner, err); return false; }
+        return true;
     }
 
     public void Save() { Config.Save(ConfigPath); ConfigChanged?.Invoke(); }

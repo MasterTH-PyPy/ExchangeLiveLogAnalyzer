@@ -4,8 +4,8 @@ namespace ExchangeLiveLogAnalyzer.Core;
 
 /// <summary>
 /// Filtersprache der Live-Ansicht, Begriffe werden UND-verknüpft:
-///   text   -text   ip:1.2.3   user:mueller   status:&gt;=400   status:5xx   src:smtp   server:exse
-///   ua:curl   url:/owa   feld:Wert (beliebige Logspalte)   /regex/   "text mit leerzeichen"
+///   text   -text   ip:1.2.3   ip:10.0.0.0/8   user:mueller   status:&gt;=400   status:5xx   src:smtp   server:exse
+///   angriff:*   angriff:"Brute Force"   ua:curl   url:/owa   feld:Wert (beliebige Logspalte)   /regex/   "text mit leerzeichen"
 /// </summary>
 public sealed partial class EventFilter
 {
@@ -58,6 +58,10 @@ public sealed partial class EventFilter
             if (v.Length == 0) return null;
             switch (k)
             {
+                case "ip" when v.Contains('/'):
+                    var net = new IpList([v]);
+                    if (net.Invalid.Count > 0) throw new ArgumentException(v);
+                    return e => net.Contains(e.ClientIp);
                 case "ip": return e => e.ClientIp.StartsWith(v, StringComparison.OrdinalIgnoreCase);
                 case "user": return e => Has(e.User, v);
                 case "server": return e => Has(e.Server, v);
@@ -66,6 +70,7 @@ public sealed partial class EventFilter
                 case "url": return e => Has(e.Target, v);
                 case "method": return e => e.Method.Equals(v, StringComparison.OrdinalIgnoreCase);
                 case "status": return Status(v);
+                case "angriff": return e => e.IsAttack && (v == "*" || Has(e.Attack, v) || Has(e.AttackCategory, v));
                 default: return e => (e.Schema?.IndexOf(k) ?? -1) >= 0 ? Has(e.Get(k), v) : Has(e.Raw, t);
             }
         }

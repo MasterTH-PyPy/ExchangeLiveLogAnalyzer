@@ -93,8 +93,11 @@ public sealed partial class LogParser(LogKind kind, string server, string source
     private static int Int(string s) => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : 0;
     private static long Lng(string s) => long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : 0;
 
+    private static long Size(string s) => long.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out var i) ? i : -1;
+
     private void Iis(LogEvent ev)
     {
+        ev.BytesIn = Size(ev.Get("cs-bytes")); ev.BytesOut = Size(ev.Get("sc-bytes"));
         ips.Resolve(ev, ev.Get("c-ip"), Dash(ev.Get(ips.XffField)));
         ev.User = Dash(ev.Get("cs-username"));
         ev.Method = Dash(ev.Get("cs-method"));
@@ -126,6 +129,7 @@ public sealed partial class LogParser(LogKind kind, string server, string source
         ev.Target = ev.Get("UrlStem") + (q.Length > 0 ? (q.StartsWith('?') ? "" : "?") + q : "");
         ev.Status = Int(ev.Get("HttpStatus"));
         ev.UserAgent = ev.Get("UserAgent");
+        ev.BytesIn = Size(ev.Get("RequestBytes")); ev.BytesOut = Size(ev.Get("ResponseBytes"));
         var tt = ev.Get("TotalRequestTime");
         ev.DurationMs = tt.Length > 0 ? Lng(tt.Split('.')[0]) : -1;
     }
@@ -149,6 +153,9 @@ public sealed partial class LogParser(LogKind kind, string server, string source
             if (IpUtil.TryNormalize(ev.Get(f), out var ip)) { ev.ClientIp = ip; break; }
         ev.User = ev.Get("sender-address");
         ev.Method = ev.Get("event-id");
+        // Eine Mail durchläuft viele Ereignisse; nur Annahme und Versand zählen als Verkehr.
+        if (ev.Method.Equals("RECEIVE", StringComparison.OrdinalIgnoreCase)) ev.BytesIn = Size(ev.Get("total-bytes"));
+        else if (ev.Method.Equals("SEND", StringComparison.OrdinalIgnoreCase)) ev.BytesOut = Size(ev.Get("total-bytes"));
         ev.Target = $"{ev.Get("recipient-address")}  |  {ev.Get("message-subject")}";
     }
 

@@ -12,6 +12,8 @@ internal static class Ui
         return b;
     }
 
+    public static string Name(Core.Severity s) => s switch { Core.Severity.Critical => "Kritisch", Core.Severity.High => "Hoch", Core.Severity.Medium => "Mittel", Core.Severity.Low => "Niedrig", _ => "Info" };
+
     public static Label Label(string text) => new() { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(6, 8, 0, 3) };
 
     public static FlowLayoutPanel Bar(params Control[] c)

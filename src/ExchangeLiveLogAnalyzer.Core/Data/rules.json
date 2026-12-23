@@ -1,0 +1,302 @@
+[
+ {
+  "id": "proxyshell",
+  "title": "ProxyShell/ProxyNotShell",
+  "category": "Exploit",
+  "severity": "High",
+  "kinds": [
+   "Iis",
+   "HttpProxy",
+   "HttpErr"
+  ],
+  "description": "Autodiscover-Anfrage mit eingebettetem Backend-Pfad (CVE-2021-34473, CVE-2022-41040).",
+  "recommendation": "Patchstand im Reiter CVE-Check prüfen. Bei 2xx-Antwort Server auf Webshells und neue Postfachexporte untersuchen.",
+  "successSeverity": "Critical",
+  "url": "/autodiscover/autodiscover\\.json.*@.*(powershell|/mapi/|/ews/|/ecp/|/oab/|/nspi)",
+  "autoBlock": true
+ },
+ {
+  "id": "owassrf",
+  "title": "OWASSRF",
+  "category": "Exploit",
+  "severity": "High",
+  "kinds": [
+   "Iis",
+   "HttpProxy",
+   "HttpErr"
+  ],
+  "description": "Zugriff auf das PowerShell-Backend über OWA (CVE-2022-41080).",
+  "recommendation": "Patchstand prüfen, bei 2xx-Antwort Server untersuchen.",
+  "successSeverity": "Critical",
+  "url": "^/owa/[^?]*@[^?]*/powershell",
+  "autoBlock": true
+ },
+ {
+  "id": "proxylogon",
+  "title": "ProxyLogon",
+  "category": "Exploit",
+  "severity": "Critical",
+  "kinds": [
+   "HttpProxy"
+  ],
+  "description": "Nicht angemeldete Anfrage mit AnchorMailbox auf einen Server-Pfad (CVE-2021-26855).",
+  "recommendation": "Server als kompromittiert behandeln, bis das Gegenteil geprüft ist.",
+  "field": "AnchorMailbox",
+  "fieldRegex": "ServerInfo~[^/]*/",
+  "anonymousOnly": true
+ },
+ {
+  "id": "proxylogon-ecp",
+  "title": "ProxyLogon (ECP-Ressource)",
+  "category": "Exploit",
+  "severity": "High",
+  "kinds": [
+   "Iis",
+   "HttpProxy",
+   "HttpErr"
+  ],
+  "description": "POST auf eine statische ECP-Ressource, typisch für CVE-2021-26855.",
+  "recommendation": "Patchstand prüfen, HttpProxy-Logs derselben IP ansehen.",
+  "successSeverity": "Critical",
+  "url": "^/ecp/([^/?]+\\.(js|css|png|gif|flt|ico)|proxylogon\\.ecp)(\\?|$)",
+  "method": "POST",
+  "autoBlock": true
+ },
+ {
+  "id": "vdir-script",
+  "title": "Skript in virtuellem Verzeichnis",
+  "category": "Exploit",
+  "severity": "Critical",
+  "kinds": [
+   "EcpServer",
+   "EventLog"
+  ],
+  "description": "Set-…VirtualDirectory mit Skriptcode in der URL, so wird nach ProxyLogon eine Webshell abgelegt (CVE-2021-27065).",
+  "recommendation": "Virtuelle Verzeichnisse und \\\\aspnet_client sofort prüfen.",
+  "raw": "(Set|New)-\\w*VirtualDirectory.*(<|%3c)\\s*(script|%)"
+ },
+ {
+  "id": "viewstate",
+  "title": "ViewState-Angriff auf ECP",
+  "category": "Exploit",
+  "severity": "High",
+  "kinds": [
+   "Iis",
+   "HttpProxy",
+   "HttpErr"
+  ],
+  "description": "__VIEWSTATE per GET an /ecp (CVE-2020-0688).",
+  "recommendation": "Patchstand prüfen, Kennwort des angegebenen Benutzers ändern.",
+  "url": "^/ecp/.*__VIEWSTATE=",
+  "method": "GET",
+  "autoBlock": true
+ },
+ {
+  "id": "jndi",
+  "title": "Log4Shell-Versuch",
+  "category": "Exploit",
+  "severity": "High",
+  "kinds": [
+   "Iis",
+   "HttpProxy",
+   "HttpErr"
+  ],
+  "description": "JNDI-Ausdruck in URL oder User-Agent.",
+  "recommendation": "Exchange nutzt kein Log4j, die IP sucht aber aktiv nach Lücken.",
+  "urlOrAgent": "\\$\\{\\s*(jndi:|lower:|upper:|env:|::-)",
+  "autoBlock": true
+ },
+ {
+  "id": "traversal",
+  "title": "Path Traversal",
+  "category": "Exploit",
+  "severity": "High",
+  "kinds": [
+   "Iis",
+   "HttpProxy",
+   "HttpErr"
+  ],
+  "description": "Versuch, aus dem Webverzeichnis auszubrechen.",
+  "recommendation": "Bei 2xx-Antwort Inhalt der Anfrage prüfen.",
+  "successSeverity": "Critical",
+  "url": "(\\.\\.[/\\\\]|/etc/passwd|win\\.ini|/web\\.config)",
+  "autoBlock": true
+ },
+ {
+  "id": "injection",
+  "title": "SQL-/Script-Injection",
+  "category": "Exploit",
+  "severity": "High",
+  "kinds": [
+   "Iis",
+   "HttpProxy",
+   "HttpErr"
+  ],
+  "description": "SQL- oder Skriptcode in der URL.",
+  "recommendation": "Einzelfall prüfen, meist automatisierte Scanner.",
+  "url": "(union\\s+(all\\s+)?select\\s|<\\s*script|onerror\\s*=|javascript:|xp_cmdshell|waitfor\\s+delay)",
+  "autoBlock": true
+ },
+ {
+  "id": "webshell-client",
+  "title": "Webshell-Zugriff (aspnet_client)",
+  "category": "Webshell",
+  "severity": "High",
+  "kinds": [
+   "Iis",
+   "HttpProxy",
+   "HttpErr"
+  ],
+  "description": "Aufruf einer ausführbaren Datei unter /aspnet_client. Dort liegt im Normalfall keine.",
+  "recommendation": "Bei 2xx-Antwort Datei sichern und Server isolieren.",
+  "successSeverity": "Critical",
+  "url": "^/aspnet_client/.*\\.(aspx|ashx|asmx|asp|php)",
+  "autoBlock": true
+ },
+ {
+  "id": "webshell-auth",
+  "title": "Unbekannte ASPX unter /owa/auth",
+  "category": "Webshell",
+  "severity": "Medium",
+  "kinds": [
+   "Iis",
+   "HttpProxy",
+   "HttpErr"
+  ],
+  "description": "Aufruf einer nicht zum Lieferumfang gehörenden ASPX-Datei.",
+  "recommendation": "Prüfen, ob die Datei auf dem Server existiert und wann sie angelegt wurde.",
+  "successSeverity": "Critical",
+  "url": "^/(owa|ecp)/auth/([^?]*/)?[^/?]+\\.aspx",
+  "notUrl": "/auth/([^?]*/)?(logon|logoff|signout|error|errorfe|expiredpassword|getidtoken|redirsuiteserviceproxy|outlookcn|timeoutlogoff|frowny|sso)\\.aspx"
+ },
+ {
+  "id": "scan-path",
+  "title": "Suche nach fremden Anwendungen",
+  "category": "Scan",
+  "severity": "Medium",
+  "kinds": [
+   "Iis",
+   "HttpProxy",
+   "HttpErr"
+  ],
+  "description": "Anfrage nach typischen Zielen wie WordPress, .env oder phpMyAdmin.",
+  "recommendation": "Unkritisch für Exchange, zeigt aber automatisierte Suche.",
+  "url": "/(wp-login\\.php|wp-admin|wp-content|xmlrpc\\.php|\\.env|\\.git/|\\.aws/|phpmyadmin|cgi-bin/|vendor/phpunit|actuator/|boaform/|manager/html|hnap1)",
+  "autoBlock": true
+ },
+ {
+  "id": "scanner-ua",
+  "title": "Angriffswerkzeug erkannt",
+  "category": "Scan",
+  "severity": "High",
+  "kinds": [
+   "Iis",
+   "HttpProxy",
+   "HttpErr"
+  ],
+  "description": "User-Agent eines bekannten Scanners oder Angriffswerkzeugs.",
+  "recommendation": "Eigene Schwachstellenscanner in die Whitelist eintragen.",
+  "userAgent": "(nuclei|sqlmap|nikto|nmap|masscan|zgrab|gobuster|dirbuster|feroxbuster|wpscan|acunetix|openvas|nessus|metasploit|\\bhydra\\b|\\bruler\\b)",
+  "autoBlock": true
+ },
+ {
+  "id": "script-ua",
+  "title": "Skript-Client",
+  "category": "Scan",
+  "severity": "Low",
+  "kinds": [
+   "Iis"
+  ],
+  "description": "Zugriff mit einem Skript-User-Agent (curl, python-requests …).",
+  "recommendation": "Bekannte eigene Skripte in die Whitelist eintragen.",
+  "userAgent": "^(python-requests|python-urllib|curl/|wget/|go-http-client|libwww-perl|java/)",
+  "externalOnly": true
+ },
+ {
+  "id": "ps-extern",
+  "title": "Remote-PowerShell von außen",
+  "category": "Exploit",
+  "severity": "Medium",
+  "kinds": [
+   "Iis"
+  ],
+  "description": "Zugriff auf /powershell von einer externen IP.",
+  "recommendation": "/powershell am Reverse-Proxy sperren.",
+  "successSeverity": "Critical",
+  "url": "^/powershell",
+  "externalOnly": true,
+  "autoBlock": true
+ },
+ {
+  "id": "cmd-export",
+  "title": "Postfachexport angelegt",
+  "category": "Admin-Aktion",
+  "severity": "Medium",
+  "kinds": [
+   "EventLog"
+  ],
+  "description": "New-MailboxExportRequest ausgeführt.",
+  "recommendation": "Mit dem ausführenden Admin abgleichen.",
+  "raw": "New-MailboxExportRequest"
+ },
+ {
+  "id": "cmd-role",
+  "title": "Exchange-Rechte geändert",
+  "category": "Admin-Aktion",
+  "severity": "Medium",
+  "kinds": [
+   "EventLog"
+  ],
+  "description": "Rollenzuweisung oder Rollengruppe geändert.",
+  "recommendation": "Mit dem ausführenden Admin abgleichen.",
+  "raw": "(New-ManagementRoleAssignment|Add-RoleGroupMember|Update-RoleGroupMember)"
+ },
+ {
+  "id": "cmd-audit",
+  "title": "Admin-Überwachung geändert",
+  "category": "Admin-Aktion",
+  "severity": "High",
+  "kinds": [
+   "EventLog"
+  ],
+  "description": "Set-AdminAuditLogConfig ausgeführt, damit lassen sich Spuren verbergen.",
+  "recommendation": "Einstellung prüfen: Get-AdminAuditLogConfig.",
+  "raw": "Set-AdminAuditLogConfig"
+ },
+ {
+  "id": "cmd-agent",
+  "title": "Transport-Agent installiert",
+  "category": "Admin-Aktion",
+  "severity": "High",
+  "kinds": [
+   "EventLog"
+  ],
+  "description": "Neuer Transport-Agent, kann allen Mailverkehr mitlesen.",
+  "recommendation": "Mit bekannter Software abgleichen: Get-TransportAgent.",
+  "raw": "Install-TransportAgent"
+ },
+ {
+  "id": "cmd-forward",
+  "title": "Weiterleitung eingerichtet",
+  "category": "Admin-Aktion",
+  "severity": "Medium",
+  "kinds": [
+   "EventLog"
+  ],
+  "description": "Weiterleitung per Postfach- oder Posteingangsregel.",
+  "recommendation": "Ziel der Weiterleitung prüfen, häufig nach Kontoübernahme.",
+  "raw": "(Set-Mailbox\\b.*Forwarding(Smtp)?Address|(New|Set)-InboxRule\\b.*(ForwardTo|RedirectTo|ForwardAsAttachmentTo))"
+ },
+ {
+  "id": "cmd-fullaccess",
+  "title": "Vollzugriff auf Postfach vergeben",
+  "category": "Admin-Aktion",
+  "severity": "Low",
+  "kinds": [
+   "EventLog"
+  ],
+  "description": "Add-MailboxPermission mit FullAccess.",
+  "recommendation": "Mit dem ausführenden Admin abgleichen.",
+  "raw": "Add-MailboxPermission\\b.*FullAccess"
+ }
+]

@@ -18,6 +18,14 @@ internal sealed class LivePanel : UserControl
     private readonly CheckBox _pause = new() { Text = "Pause", Appearance = Appearance.Button, AutoSize = true, MinimumSize = new Size(75, 27), TextAlign = ContentAlignment.MiddleCenter };
     private readonly CheckBox _scroll = new() { Text = "Mitlaufen", Checked = true, AutoSize = true, Margin = new Padding(6, 8, 3, 3) };
     private readonly TextBox _search = new() { Width = 420, Margin = new Padding(3, 6, 3, 3) };
+    private readonly CheckBox _attacks = new() { Text = "⚠ Nur Angriffe", Appearance = Appearance.Button, AutoSize = true, MinimumSize = new Size(110, 27), TextAlign = ContentAlignment.MiddleCenter };
+    private readonly ComboBox _attackSev = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, Margin = new Padding(3, 5, 3, 3) };
+    private readonly ComboBox _attackCat = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Margin = new Padding(3, 5, 3, 3) };
+    private readonly CheckBox _exclOn = new() { Text = "Ausschlüsse anwenden", AutoSize = true, Margin = new Padding(18, 8, 3, 3) };
+    private readonly Button _exclBtn;
+    private ExcludeSet _excludes = new([]);
+    private long _seenFindings;
+    private DateTime _attackRefresh;
     private readonly Label _status = new() { Dock = DockStyle.Bottom, AutoSize = false, Height = 22, TextAlign = ContentAlignment.MiddleLeft };
     private readonly TreeView _tree = new() { Dock = DockStyle.Fill, CheckBoxes = true, ShowNodeToolTips = true, HideSelection = false };
     private readonly ListView _list = new() { Dock = DockStyle.Fill, View = View.Details, VirtualMode = true, FullRowSelect = true, HideSelection = false, MultiSelect = false };
@@ -36,12 +44,21 @@ internal sealed class LivePanel : UserControl
         _start = Ui.Button("▶ Start", (_, _) => Toggle());
         var bar = Ui.Bar(_start, _pause, _scroll, Ui.Label("Filter:"), _search,
             Ui.Button("Dateien öffnen…", async (_, _) => await ImportAsync()), Ui.Button("CSV-Export…", (_, _) => ExportCsv()), Ui.Button("Leeren", (_, _) => { _all.Clear(); Rebuild(); }));
+        _attackSev.Items.AddRange(["Alle", "ab Mittel", "ab Hoch", "nur Kritisch"]); _attackSev.SelectedIndex = 0;
+        _attackCat.Items.Add("Alle Arten"); _attackCat.Items.AddRange(DetectionEngine.Categories); _attackCat.SelectedIndex = 0;
+        _attackSev.SelectedIndexChanged += (_, _) => AttackFilterChanged(_attackSev.SelectedIndex > 0);
+        _attackCat.SelectedIndexChanged += (_, _) => AttackFilterChanged(_attackCat.SelectedIndex > 0);
+        _attacks.CheckedChanged += (_, _) => { _attacks.BackColor = _attacks.Checked ? Color.FromArgb(255, 214, 214) : SystemColors.Control; Rebuild(); };
+        _exclBtn = Ui.Button("Ausschlüsse…", (_, _) => EditExcludes());
+        _exclOn.Checked = app.Config.ExcludesActive;
+        _exclOn.CheckedChanged += (_, _) => { _app.Config.ExcludesActive = _exclOn.Checked; ApplyExcludes(true); };
+        var bar2 = Ui.Bar(_attacks, Ui.Label("Schwere:"), _attackSev, Ui.Label("Art:"), _attackCat, _exclOn, _exclBtn);
         _tip.AutoPopDelay = 30000;
         _tip.SetToolTip(_search, "Begriffe werden UND-verknüpft, mit - davor ausgeschlossen:\n" +
-            "ip:203.0.113   user:mueller   status:5xx   status:>=400   src:smtp   server:exse   url:/ecp   ua:python\n" +
+            "ip:203.0.113   ip:10.0.0.0/8   user:mueller   status:5xx   status:>=400   src:smtp   server:exse   url:/ecp   ua:python\n" +
             "\"Text mit Leerzeichen\"   /regulärer.*ausdruck/   beliebige Logspalte, z. B. connector-id:Default");
 
-        foreach (var (t, w) in new[] { ("Zeit", 140), ("Server", 90), ("Quelle", 140), ("IP", 120), ("Benutzer", 150), ("Methode", 80), ("Status", 60), ("ms", 60), ("Ziel", 700) })
+        foreach (var (t, w) in new[] { ("Zeit", 140), ("Server", 90), ("Quelle", 140), ("IP", 120), ("Benutzer", 150), ("Methode", 80), ("Status", 60), ("ms", 60), ("Größe", 75), ("Angriff", 170), ("Ziel", 700) })
             _list.Columns.Add(t, w);
         Ui.DoubleBuffer(_list);
         _list.RetrieveVirtualItem += (_, e) => e.Item = Item(_view[e.ItemIndex]);
@@ -57,6 +74,14 @@ internal sealed class LivePanel : UserControl
         menu.Items.Add("Nach diesem Benutzer filtern", null, (_, _) => AddFilter(e => e.User.Length > 0 ? $"user:\"{e.User}\"" : ""));
         menu.Items.Add("Diese Quelle ausschließen", null, (_, _) => AddFilter(e => $"-src:\"{e.Source}\""));
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("IP dauerhaft ausschließen", null, (_, _) => AddExclude(ExcludeField.IpSubnetz, e => e.ClientIp));
+        menu.Items.Add("Subnetz dauerhaft ausschließen (/24 bzw. /64)", null, (_, _) => AddExclude(ExcludeField.IpSubnetz, e => e.ClientIp.Length == 0 ? "" : e.ClientIp + (e.ClientIp.Contains(':') ? "/64" : "/24")));
+        menu.Items.Add("Ziel-URL dauerhaft ausschließen", null, (_, _) => AddExclude(ExcludeField.ZielUrl, e => e.Kind is LogKind.Iis or LogKind.HttpProxy or LogKind.HttpErr ? e.Target.Split('?')[0] + "*" : ""));
+        menu.Items.Add("Benutzer dauerhaft ausschließen", null, (_, _) => AddExclude(ExcludeField.Benutzer, e => e.User));
+        menu.Items.Add("Quelle dauerhaft ausschließen", null, (_, _) => AddExclude(ExcludeField.Quelle, e => e.Source));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("IP auf Firewall sperren…", null, (_, _) => { if (_selected is { } e) _app.AskBlock(this, e.ClientIp, e.Attack.Length > 0 ? e.Attack : "manuell", e.IpVerified); });
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Rohzeile kopieren", null, (_, _) => { if (_selected is { Raw.Length: > 0 } e) Clipboard.SetText(e.Raw); });
         menu.Items.Add("IP kopieren", null, (_, _) => { if (_selected is { ClientIp.Length: > 0 } e) Clipboard.SetText(e.ClientIp); });
         _list.ContextMenuStrip = menu;
@@ -70,7 +95,7 @@ internal sealed class LivePanel : UserControl
         right.Panel1.Controls.Add(_list); right.Panel2.Controls.Add(bottom); Ui.Split(right, 0.7);
         var main = new SplitContainer { Dock = DockStyle.Fill };
         main.Panel1.Controls.Add(_tree); main.Panel2.Controls.Add(right); Ui.Split(main, 0.18);
-        Controls.Add(main); Controls.Add(bar); Controls.Add(_status);
+        Controls.Add(main); Controls.Add(bar2); Controls.Add(bar); Controls.Add(_status);
 
         _search.TextChanged += (_, _) => { _filterDelay.Stop(); _filterDelay.Start(); };
         _filterDelay.Tick += (_, _) =>
@@ -85,7 +110,36 @@ internal sealed class LivePanel : UserControl
         _tree.AfterCheck += (_, e) => TreeCheck(e);
         _timer.Tick += (_, _) => Tick();
         _app.ConfigChanged += () => { if (_engine is not null) { Stop(); StartEngine(); } };
-        UpdateStatus();
+        ApplyExcludes(false);
+    }
+
+    private void AttackFilterChanged(bool narrowed) { if (narrowed && !_attacks.Checked) _attacks.Checked = true; else if (_attacks.Checked) Rebuild(); }
+
+    /// <summary>Aus dem Reiter „Angriffe“: alle Zeilen einer IP zeigen.</summary>
+    public void ShowIp(string ip) { _attacks.Checked = false; _search.Text = "ip:" + ip; }
+
+    private void ApplyExcludes(bool save)
+    {
+        _excludes = new ExcludeSet(_app.Config.Excludes);
+        _exclBtn.Text = $"Ausschlüsse ({_excludes.Count})…";
+        if (save) try { _app.SaveQuiet(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Ui.Error(this, ex.Message); }
+        Rebuild();
+    }
+
+    private void EditExcludes()
+    {
+        using var d = new ExcludeDialog(_app.Config.Excludes);
+        if (d.ShowDialog(this) != DialogResult.OK) return;
+        _app.Config.Excludes = d.Result;
+        ApplyExcludes(true);
+    }
+
+    private void AddExclude(ExcludeField f, Func<LogEvent, string> value)
+    {
+        if (_selected is null || value(_selected) is not { Length: > 0 } v) return;
+        if (_app.Config.Excludes.FirstOrDefault(x => x.Field == f && x.Value.Equals(v, StringComparison.OrdinalIgnoreCase)) is { } old) old.Enabled = true;
+        else _app.Config.Excludes = [.. _app.Config.Excludes, new ExcludeRule { Field = f, Value = v, Note = $"aus Live-Log, {DateTime.Now:dd.MM.yyyy}" }];
+        if (!_exclOn.Checked) _exclOn.Checked = true; else ApplyExcludes(true);
     }
 
     protected override void Dispose(bool disposing)
@@ -102,6 +156,7 @@ internal sealed class LivePanel : UserControl
         if (e.Sources.Count == 0) { e.Dispose(); Ui.Error(this, "Keine aktiven Server oder Quellen. Bitte im Reiter „Server & Quellen“ anlegen oder aus dem AD lesen."); return; }
         _engine = e;
         _start.Text = "■ Stopp";
+        if (e.RuleError is { } re) Ui.Error(this, re + "\n\nEs gelten die eingebauten Regeln.");
         BuildTree(e.Sources.Select(s => (s.Server, s.Source)));
         _timer.Start();
     }
@@ -146,6 +201,12 @@ internal sealed class LivePanel : UserControl
     {
         Drain();
         if (_engine is null) return;
+        // Schwellwertregeln markieren rückwirkend, die Zeilen müssen dann nachträglich erscheinen.
+        if (!_pause.Checked && _app.Findings.Version != _seenFindings && (DateTime.UtcNow - _attackRefresh).TotalSeconds >= 1)
+        {
+            _seenFindings = _app.Findings.Version; _attackRefresh = DateTime.UtcNow;
+            if (_attacks.Checked) Rebuild(); else _list.Invalidate();
+        }
         if ((DateTime.UtcNow - _rateAt).TotalSeconds >= 2)
         {
             _rate = _rateCount / (DateTime.UtcNow - _rateAt).TotalSeconds; _rateCount = 0; _rateAt = DateTime.UtcNow;
@@ -170,7 +231,12 @@ internal sealed class LivePanel : UserControl
         Add(batch);
     }
 
-    private bool Visible_(LogEvent e) => (_hidden.Count == 0 || !_hidden.Contains(Key(e.Server, e.Source))) && _filter.Match(e);
+    private bool Visible_(LogEvent e) => (_hidden.Count == 0 || !_hidden.Contains(Key(e.Server, e.Source))) && AttackMatch(e)
+        && !(_exclOn.Checked && _excludes.Hides(e)) && _filter.Match(e);
+
+    private bool AttackMatch(LogEvent e) => !_attacks.Checked || (e.IsAttack
+        && e.AttackLevel >= _attackSev.SelectedIndex switch { 1 => Severity.Medium, 2 => Severity.High, 3 => Severity.Critical, _ => Severity.Info }
+        && (_attackCat.SelectedIndex <= 0 || e.AttackCategory.Contains((string)_attackCat.SelectedItem!, StringComparison.Ordinal)));
 
     private void Add(List<LogEvent> batch)
     {
@@ -228,7 +294,14 @@ internal sealed class LivePanel : UserControl
     {
         static string Cut(string s) => s.Length > 400 ? s[..400] : s;   // ListView zeigt ohnehin nur ~260 Zeichen
         var it = new ListViewItem([e.Local.ToString("dd.MM. HH:mm:ss.fff"), e.Server, e.Source, e.IpIsProxy ? e.ClientIp + " (Proxy)" : e.ClientIp, e.User, e.Method,
-            e.Status > 0 ? e.Status.ToString() : "", e.DurationMs >= 0 ? e.DurationMs.ToString() : "", Cut(e.Target)]);
+            e.Status > 0 ? e.Status.ToString() : "", e.DurationMs >= 0 ? e.DurationMs.ToString() : "",
+            e.Bytes >= 0 ? TrafficStore.Format(e.Bytes) : "", e.Attack, Cut(e.Target)]);
+        if (e.IsAttack)
+        {
+            it.BackColor = e.AttackLevel switch { Severity.Critical => Color.FromArgb(176, 32, 32), Severity.High => Color.FromArgb(240, 128, 110), Severity.Medium => Color.FromArgb(250, 190, 120), _ => Color.FromArgb(250, 224, 170) };
+            it.ForeColor = e.AttackLevel == Severity.Critical ? Color.White : Color.Black;
+            return it;
+        }
         it.BackColor = e.Level switch
         {
             Severity.Critical => Color.FromArgb(255, 170, 170),
@@ -250,6 +323,8 @@ internal sealed class LivePanel : UserControl
         Row("Server / Quelle", $"{e.Server} / {e.Source}");
         if (e.ClientIp.Length > 0)
             Row("Client-IP", e.ClientIp + (e.IpIsProxy ? "  – nur der Proxy, X-Forwarded-For fehlt im Log" : e.IpVerified ? "" : "  – laut Log, nicht verifiziert"));
+        if (e.IsAttack) Row("Angriff", $"{Ui.Name(e.AttackLevel)}: {e.Attack}");
+        if (e.Bytes >= 0) Row("Größe", $"eingehend {(e.BytesIn < 0 ? "?" : TrafficStore.Format(e.BytesIn))}, ausgehend {(e.BytesOut < 0 ? "?" : TrafficStore.Format(e.BytesOut))}");
         if (e.Schema is { } s)
             for (int i = 0; i < s.Names.Length && i < e.Values.Length; i++) Row(s.Names[i], e.Values[i]);
         Row("Datei", e.File);
@@ -277,12 +352,14 @@ internal sealed class LivePanel : UserControl
             var (evs, skipped) = await Task.Run(() =>
             {
                 var q = new Queue<LogEvent>(); long skip = 0;
-                foreach (var f in files)
+                var det = _app.CreateDetector(false, out _);
+                foreach (var f in files.Order(StringComparer.OrdinalIgnoreCase))
                 {
                     var kind = LogFileReader.Detect(f);
                     foreach (var e in LogFileReader.Read(f, new LogParser(kind, "Import", Path.GetFileName(f), false, ips), null, null))
                     {
                         cts.Token.ThrowIfCancellationRequested();
+                        det.Process(e); _app.Traffic.Add(e);
                         q.Enqueue(e);
                         if (q.Count > max) { q.Dequeue(); skip++; }
                     }
