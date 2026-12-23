@@ -59,7 +59,7 @@ internal sealed class LivePanel : UserControl
             "\"Text mit Leerzeichen\"   /regulärer.*ausdruck/   beliebige Logspalte, z. B. connector-id:Default");
 
         foreach (var (t, w) in new[] { ("Zeit", 140), ("Server", 90), ("Quelle", 140), ("IP", 120), ("Benutzer", 150), ("Methode", 80), ("Status", 60), ("ms", 60), ("Größe", 75), ("Angriff", 170), ("Ziel", 700) })
-            _list.Columns.Add(t, w);
+            _list.Columns.Add(t, LogicalToDeviceUnits(w));
         Ui.DoubleBuffer(_list);
         _list.RetrieveVirtualItem += (_, e) => e.Item = Item(_view[e.ItemIndex]);
         _list.SelectedIndexChanged += (_, _) =>
@@ -88,7 +88,7 @@ internal sealed class LivePanel : UserControl
         _list.ContextMenuStrip = menu;
 
         _detail.Columns.Add("F", "Feld"); _detail.Columns.Add("V", "Wert");
-        _detail.Columns[0].Width = 180; _detail.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+        _detail.Columns[0].Width = LogicalToDeviceUnits(180); _detail.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
 
         var bottom = new SplitContainer { Dock = DockStyle.Fill };
         bottom.Panel1.Controls.Add(_detail); bottom.Panel2.Controls.Add(_raw); Ui.Split(bottom, 0.6);

@@ -27,7 +27,7 @@ internal sealed class TrafficPanel : UserControl
         foreach (var (g, n) in new[] { (_ips, "IP"), (_srv, "Server") })
         {
             g.Columns[g.Columns.Add("n", n)].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-            foreach (var h in (string[])["Eingehend", "Ausgehend", "Anfragen"]) { var c = g.Columns[g.Columns.Add(h, h)]; c.Width = 100; c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight; }
+            foreach (var h in (string[])["Eingehend", "Ausgehend", "Anfragen"]) { var c = g.Columns[g.Columns.Add(h, h)]; c.Width = LogicalToDeviceUnits(100); c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight; }
         }
         var tables = new SplitContainer { Dock = DockStyle.Fill }; tables.Panel1.Controls.Add(_ips); tables.Panel2.Controls.Add(_srv); Ui.Split(tables, 0.6);
         var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal }; split.Panel1.Controls.Add(_chart); split.Panel2.Controls.Add(tables); Ui.Split(split, 0.62);

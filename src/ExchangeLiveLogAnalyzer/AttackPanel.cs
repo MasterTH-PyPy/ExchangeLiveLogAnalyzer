@@ -27,7 +27,7 @@ internal sealed class AttackPanel : UserControl
             Ui.Button("Eigene Regeln…", (_, _) => EditRules()), Ui.Button("Liste leeren", (_, _) => { _app.Findings.Clear(); Reload(); }), _done);
         _g.VirtualMode = true;
         foreach (var (h, w) in new[] { ("Schwere", 70), ("Angriff", 210), ("Art", 110), ("IP", 130), ("Benutzer", 150), ("Server", 110), ("Anzahl", 65), ("Zuerst", 120), ("Zuletzt", 120), ("Sperre", 110) })
-            _g.Columns[_g.Columns.Add(h, h)].Width = w;
+            _g.Columns[_g.Columns.Add(h, h)].Width = LogicalToDeviceUnits(w);
         _g.Columns[_g.Columns.Add("Detail", "Detail")].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         _g.CellValueNeeded += (_, e) => { if (e.RowIndex < _rows.Count) e.Value = Cell(_rows[e.RowIndex], e.ColumnIndex); };
         _g.CellFormatting += (_, e) =>

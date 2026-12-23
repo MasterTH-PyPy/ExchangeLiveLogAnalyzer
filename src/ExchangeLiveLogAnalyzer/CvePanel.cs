@@ -24,10 +24,10 @@ internal sealed class CvePanel : UserControl
             Ui.Label("Build von Hand:"), _manual, Ui.Button("Prüfen", (_, _) => Manual()), _fixed, _state);
 
         foreach (var (n, h, w) in new[] { ("s", "Server", 120), ("b", "Build", 110), ("o", "Ermittelt über", 150), ("p", "Produkt", 140), ("i", "Update-Stand", 100), ("l", "Neuester Build", 190), ("m", "OWA-Mitigation M2", 130) })
-            _servers.Columns[_servers.Columns.Add(n, h)].Width = w;
+            _servers.Columns[_servers.Columns.Add(n, h)].Width = LogicalToDeviceUnits(w);
         _servers.Columns[_servers.Columns.Add("z", "Ergebnis")].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         foreach (var (n, h, w) in new[] { ("c", "CVE", 130), ("t", "Status", 160), ("v", "CVSS", 55), ("k", "Ausgenutzt (KEV)", 110), ("a", "Art", 230), ("d", "Datum", 85), ("f", "Behoben ab", 240) })
-            _cves.Columns[_cves.Columns.Add(n, h)].Width = w;
+            _cves.Columns[_cves.Columns.Add(n, h)].Width = LogicalToDeviceUnits(w);
         _cves.Columns[_cves.Columns.Add("n", "Hinweis")].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         _servers.SelectionChanged += (_, _) => ShowCves();
         _fixed.CheckedChanged += (_, _) => ShowCves();

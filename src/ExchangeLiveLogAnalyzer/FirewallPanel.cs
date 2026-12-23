@@ -21,10 +21,10 @@ internal sealed class FirewallPanel : UserControl
         // Die Whitelist kann auch im Reiter „Angriffe“ wachsen, sie darf hier nicht mit altem Stand überschrieben werden.
         _app.ConfigChanged += LoadSettings;
 
-        foreach (var (h, w) in new[] { ("Aktiv", 50), ("Name", 150), ("Typ", 100), ("Adresse", 230), ("Alias / Gruppe", 150), ("Interface / Zone", 110) }) _t.Columns[_t.Columns.Add(h, h)].Width = w;
+        foreach (var (h, w) in new[] { ("Aktiv", 50), ("Name", 150), ("Typ", 100), ("Adresse", 230), ("Alias / Gruppe", 150), ("Interface / Zone", 110) }) _t.Columns[_t.Columns.Add(h, h)].Width = LogicalToDeviceUnits(w);
         _t.Columns[_t.Columns.Add("Status", "Status")].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         _t.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) Edit(Selected); };
-        foreach (var (h, w) in new[] { ("IP", 150), ("Grund", 240), ("Art", 90), ("Seit", 125), ("Bis", 125) }) _b.Columns[_b.Columns.Add(h, h)].Width = w;
+        foreach (var (h, w) in new[] { ("IP", 150), ("Grund", 240), ("Art", 90), ("Seit", 125), ("Bis", 125) }) _b.Columns[_b.Columns.Add(h, h)].Width = LogicalToDeviceUnits(w);
         _b.Columns[_b.Columns.Add("Status", "Status je Firewall")].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
 
         var set = Ui.Bar(_auto, _dry, Ui.Label("ab Schwere:"), _sev, Ui.Label("Dauer (h):"), _hours, Ui.Label("Max. je Stunde:"), _max, Ui.Label("Whitelist:"), _white, Ui.Button("Speichern", (_, _) => SaveSettings()));
