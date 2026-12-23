@@ -1,0 +1,118 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Eventing.Reader;
+using ExchangeLiveLogAnalyzer.Core;
+
+namespace ExchangeLiveLogAnalyzer;
+
+internal sealed class SourceStatus(string server, string source)
+{
+    public string Server { get; } = server;
+    public string Source { get; } = source;
+    public volatile string Error = "";
+    public volatile bool Connected;
+    public long Events;
+}
+
+/// <summary>Ein Thread je Server und Quelle, damit ein hängender Server die anderen nicht aufhält.</summary>
+internal sealed class LiveEngine : IDisposable
+{
+    private const int MaxQueue = 100_000;
+    private readonly CancellationTokenSource _cts = new();
+    public ConcurrentQueue<LogEvent> Queue { get; } = new();
+    public List<SourceStatus> Sources { get; } = [];
+
+    public LiveEngine(AppState app)
+    {
+        var c = app.Config;
+        var ips = app.CreateResolver();
+        foreach (var s in c.Servers.Where(s => s.Enabled && s.Host.Length > 0))
+            foreach (var t in c.Sources.Where(t => t.Enabled))
+            {
+                var st = new SourceStatus(s.Name.Length > 0 ? s.Name : s.Host, t.Name);
+                Sources.Add(st);
+                bool local = AppState.IsLocal(s);
+                ThreadStart run;
+                if (t.Kind == LogKind.EventLog)
+                {
+                    var host = local ? null : s.Host;
+                    run = () => EventLogLoop(st, host, t.Path, t.Pattern, Math.Max(3000, c.PollMs));
+                }
+                else
+                {
+                    var tail = new LogTailer(AppConfig.Resolve(t.Path, s, local), t.Pattern, t.Recursive, c.BackfillKb * 1024,
+                        () => new LogParser(t.Kind, st.Server, t.Name, t.Backend, ips));
+                    run = () => FileLoop(st, tail, Math.Max(250, c.PollMs));
+                }
+                new Thread(run) { IsBackground = true, Name = $"{st.Server}/{t.Id}" }.Start();
+            }
+    }
+
+    private void Emit(SourceStatus st, List<LogEvent> evs)
+    {
+        foreach (var e in evs) Queue.Enqueue(e);
+        Interlocked.Add(ref st.Events, evs.Count);
+        while (Queue.Count > MaxQueue && !_cts.Token.WaitHandle.WaitOne(100)) { }
+    }
+
+    private void FileLoop(SourceStatus st, LogTailer tail, int ms)
+    {
+        do
+        {
+            try
+            {
+                Emit(st, tail.Poll());
+                st.Error = tail.LastError ?? "";
+                st.Connected = tail.LastError is null;
+            }
+            catch (Exception ex) { st.Error = ex.Message; st.Connected = false; }
+        }
+        while (!_cts.Token.WaitHandle.WaitOne(st.Connected ? ms : 10_000));   // bei Fehlern seltener versuchen
+    }
+
+    private void EventLogLoop(SourceStatus st, string? host, string channel, string query, int ms)
+    {
+        EventBookmark? mark = null;
+        do
+        {
+            try
+            {
+                using var session = host is null ? new EventLogSession() : new EventLogSession(host);
+                var batch = new List<LogEvent>();
+                if (mark is null)
+                {
+                    using var r = new EventLogReader(new EventLogQuery(channel, PathType.LogName, query) { Session = session, ReverseDirection = true });
+                    for (int i = 0; i < 100 && r.ReadEvent() is { } rec; i++) using (rec) { mark ??= rec.Bookmark; batch.Add(Map(st, rec)); }
+                }
+                else
+                {
+                    using var r = new EventLogReader(new EventLogQuery(channel, PathType.LogName, query) { Session = session }, mark);
+                    for (int i = 0; i < 2000 && r.ReadEvent() is { } rec; i++) using (rec) { mark = rec.Bookmark; batch.Add(Map(st, rec)); }
+                }
+                Emit(st, batch);
+                st.Error = ""; st.Connected = true;
+            }
+            catch (Exception ex) { st.Error = ex.Message; st.Connected = false; }
+        }
+        while (!_cts.Token.WaitHandle.WaitOne(st.Connected ? ms : 15_000));
+    }
+
+    private static LogEvent Map(SourceStatus st, EventRecord rec)
+    {
+        string? text = null;
+        try { text = rec.FormatDescription(); } catch (EventLogException) { }
+        text ??= string.Join(" | ", rec.Properties.Select(p => p.Value?.ToString()));
+        return new LogEvent
+        {
+            Utc = (rec.TimeCreated ?? DateTime.Now).ToUniversalTime(),
+            Server = st.Server, Source = st.Source, Kind = LogKind.EventLog,
+            Method = $"ID {rec.Id}",
+            Target = $"{rec.ProviderName}: {text.ReplaceLineEndings(" ")}",
+            Raw = text,
+            EventLevel = rec.Level switch { 1 => Severity.Critical, 2 => Severity.High, 3 => Severity.Medium, _ => Severity.Info },
+            Schema = new FieldSchema(["Provider", "EventId", "RecordId"]),
+            Values = [rec.ProviderName ?? "", rec.Id.ToString(), rec.RecordId?.ToString() ?? ""],
+        };
+    }
+
+    public void Dispose() => _cts.Cancel();
+}

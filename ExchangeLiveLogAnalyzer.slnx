@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ExchangeLiveLogAnalyzer.Core/ExchangeLiveLogAnalyzer.Core.csproj" />
+    <Project Path="src/ExchangeLiveLogAnalyzer/ExchangeLiveLogAnalyzer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ExchangeLiveLogAnalyzer.Tests/ExchangeLiveLogAnalyzer.Tests.csproj" />
+  </Folder>
+</Solution>
