@@ -80,6 +80,7 @@ internal sealed class LivePanel : UserControl
         menu.Items.Add("Benutzer dauerhaft ausschließen", null, (_, _) => AddExclude(ExcludeField.Benutzer, e => e.User));
         menu.Items.Add("Quelle dauerhaft ausschließen", null, (_, _) => AddExclude(ExcludeField.Quelle, e => e.Source));
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Diese IP ist mein Reverse-Proxy/meine Firewall…", null, (_, _) => { if (_selected is { ClientIp.Length: > 0 } e) Ui.AskProxy(this, _app, e.ClientIp); });
         menu.Items.Add("IP auf Firewall sperren…", null, (_, _) => { if (_selected is { } e) _app.AskBlock(this, e.ClientIp, e.Attack.Length > 0 ? e.Attack : "manuell", e.IpVerified); });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Rohzeile kopieren", null, (_, _) => { if (_selected is { Raw.Length: > 0 } e) Clipboard.SetText(e.Raw); });
@@ -109,7 +110,7 @@ internal sealed class LivePanel : UserControl
         _scroll.CheckedChanged += (_, _) => { if (_scroll.Checked) ToEnd(); };
         _tree.AfterCheck += (_, e) => TreeCheck(e);
         _timer.Tick += (_, _) => Tick();
-        _app.ConfigChanged += () => { if (_engine is not null) { Stop(); StartEngine(); } };
+        _app.ConfigChanged += OnConfigChanged;
         ApplyExcludes(false);
     }
 
@@ -159,6 +160,18 @@ internal sealed class LivePanel : UserControl
         if (e.RuleError is { } re) Ui.Error(this, re + "\n\nEs gelten die eingebauten Regeln.");
         BuildTree(e.Sources.Select(s => (s.Server, s.Source)));
         _timer.Start();
+    }
+
+    private void OnConfigChanged()
+    {
+        if (_engine is not null)
+        {
+            if (_engine.Signature == LiveEngine.SignatureOf(_app.Config)) _engine.Refresh(_app); else { Stop(); StartEngine(); }
+        }
+        var ips = _app.CreateResolver();
+        foreach (var e in _all) ips.Reapply(e);
+        Rebuild();
+        if (_selected is not null) ShowDetail(_selected);
     }
 
     private void Stop()
@@ -387,8 +400,11 @@ internal sealed class LivePanel : UserControl
 
     private void UpdateStatus()
     {
+        // Nur die jüngsten Zeilen ansehen, damit der Hinweis nach der Umstellung wieder verschwindet.
+        bool hidden = false;
+        for (int i = _all.Count - 1, n = 0; i >= 0 && n < 500; i--) { var e = _all[i]; if (e.Kind != LogKind.Iis) continue; n++; if (e.IpIsProxy) { hidden = true; break; } }
         int err = _engine?.Sources.Count(s => s.Error.Length > 0) ?? 0;
         _status.Text = $"  {_view.Count:N0} von {_all.Count:N0} Einträgen" + (_engine is null ? "  |  gestoppt" : $"  |  {_rate:N1}/s  |  {_engine.Sources.Count} Quellen")
-            + (err > 0 ? $"  |  {err} Quellen mit Fehler (rot, Details per Mauszeiger)" : "") + (_pause.Checked ? "  |  PAUSE" : "") + (_filter.Error is { } f ? "  |  " + f : "");
+            + (err > 0 ? $"  |  {err} Quellen mit Fehler (rot, Details per Mauszeiger)" : "") + (hidden ? "  |  Echte Client-IP fehlt: X-Forwarded-For am Proxy und im IIS aktivieren" : "") + (_pause.Checked ? "  |  PAUSE" : "") + (_filter.Error is { } f ? "  |  " + f : "");
     }
 }

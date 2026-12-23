@@ -7,7 +7,22 @@ namespace ExchangeLiveLogAnalyzer.Core;
 /// <summary>Regeln zur Ermittlung der echten Client-IP hinter einem Reverse-Proxy.</summary>
 public sealed class ClientIpResolver(IpList trustedProxies, string xffField)
 {
-    public string XffField { get; } = xffField;
+    private volatile IpList trustedProxies = trustedProxies;
+    private volatile string _xff = xffField;
+    public string XffField => _xff;
+
+    /// <summary>Übernimmt geänderte Proxys ohne Neustart des Mitlesens.</summary>
+    public void Update(IpList proxies, string xffField) { trustedProxies = proxies; _xff = xffField; }
+
+    /// <summary>Bewertet bereits gelesene Zeilen neu, wenn sich die Proxyliste geändert hat.</summary>
+    public void Reapply(LogEvent e)
+    {
+        var peer = e.Kind switch { LogKind.Iis or LogKind.HttpErr => e.Get("c-ip"), LogKind.SmtpReceive or LogKind.SmtpSend => e.Get("remote-endpoint"), _ => "" };
+        if (peer.Length == 0) return;
+        e.IpIsProxy = e.IpVerified = false;
+        var x = e.Kind == LogKind.Iis ? e.Get(XffField) : "";
+        Resolve(e, peer, x == "-" ? "" : x);
+    }
 
     public void Resolve(LogEvent ev, string peer, string xff)
     {

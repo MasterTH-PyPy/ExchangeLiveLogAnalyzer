@@ -111,6 +111,9 @@ public sealed class AppConfig
     public int CveMonths { get; set; } = 3;
     public bool CveUpdateOnStart { get; set; }
 
+    /// <summary>Eingetragene Proxys plus die eigenen Firewalls: Deren Adresse ist nie der eigentliche Client.</summary>
+    public IpList EffectiveProxies() => new([.. TrustedProxies, .. Firewalls.Select(f => Uri.TryCreate(f.Url, UriKind.Absolute, out var u) ? u.Host.Trim('[', ']') : "").Where(h => IpUtil.TryNormalize(h, out _))]);
+
     public static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,

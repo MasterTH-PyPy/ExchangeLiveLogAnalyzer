@@ -121,7 +121,7 @@ public sealed class FindingStore
                 _d[key] = f = new Finding
                 {
                     RuleId = r.Id, Title = r.Title, Category = r.Category, Description = r.Description, Recommendation = r.Recommendation,
-                    ClientIp = e.ClientIp, Severity = sev, FirstUtc = e.Utc, LastUtc = e.Utc, AutoBlock = r.AutoBlock, LoginRule = login,
+                    ClientIp = e.IpIsProxy ? "" : e.ClientIp, Severity = sev, FirstUtc = e.Utc, LastUtc = e.Utc, AutoBlock = r.AutoBlock, LoginRule = login,
                 };
             }
             bool esc = isNew || sev > f!.Severity;
@@ -142,6 +142,8 @@ public sealed class FindingStore
 
     public List<Finding> Snapshot() { lock (_d) return [.. _d.Values.OrderByDescending(f => f.LastUtc)]; }
     public List<LogEvent> SamplesOf(Finding f) { lock (_d) return [.. f.Samples]; }
+    /// <summary>Entfernt Funde einer IP, die sich als eigener Proxy herausgestellt hat.</summary>
+    public void RemoveIp(string ip) { lock (_d) { foreach (var k in _d.Where(x => x.Value.ClientIp == ip).Select(x => x.Key).ToList()) _d.Remove(k); Version++; } }
     public void Clear() { lock (_d) { _d.Clear(); Version++; } }
 }
 
@@ -165,6 +167,7 @@ public sealed class DetectionEngine(List<Rule> rules, Thresholds t, IpList white
 
     private static readonly Rule
         Brute = B("brute", "Brute Force", "Anmeldung", Severity.High, "Viele fehlgeschlagene Anmeldungen von einer IP.", "IP sperren. Bei interner IP das Gerät mit altem Kennwort suchen.", true),
+        BruteUser = B("brute-user", "Brute Force auf ein Konto (IP unbekannt)", "Anmeldung", Severity.High, "Viele Fehlversuche für ein Konto. Die echte IP ist nicht bekannt, weil im Log nur der Reverse-Proxy steht.", "X-Forwarded-For am Proxy und im IIS aktivieren (siehe README), dann ist der Angreifer sichtbar und sperrbar.", false),
         Spray = B("spray", "Password Spraying", "Anmeldung", Severity.High, "Fehlgeschlagene Anmeldungen für viele verschiedene Benutzer von einer IP.", "IP sperren, betroffene Konten auf schwache Kennwörter prüfen.", true),
         Distributed = B("distributed", "Verteilter Angriff auf ein Konto", "Anmeldung", Severity.High, "Ein Benutzer wird von vielen IPs angegriffen.", "Kennwort und MFA des Kontos prüfen.", false),
         Breach = B("breach", "Erfolgreiche Anmeldung nach Angriff", "Anmeldung", Severity.Critical, "Nach vielen Fehlversuchen kam von derselben IP eine gültige Anmeldung.", "Konto sofort prüfen: Kennwort zurücksetzen, Sitzungen und Posteingangsregeln kontrollieren.", false),
@@ -190,7 +193,7 @@ public sealed class DetectionEngine(List<Rule> rules, Thresholds t, IpList white
         {
             if (!r.Match(e, url)) continue;
             bool ok = e.Status is >= 200 and < 300;
-            Report(r, ok && r.SuccessSeverity is { } s ? s : r.Severity, e.ClientIp.Length > 0 ? e.ClientIp : e.Server, e, http && ok ? $"Server antwortete mit {e.Status}: {Cut(e.Target)}" : Cut(e.Target), false);
+            Report(r, ok && r.SuccessSeverity is { } s ? s : r.Severity, e.IpIsProxy ? e.Server + "|proxy" : e.ClientIp.Length > 0 ? e.ClientIp : e.Server, e, http && ok ? $"Server antwortete mit {e.Status}: {Cut(e.Target)}" : Cut(e.Target), false);
         }
         if (!e.Backend) Behaviour(e);
     }
@@ -247,6 +250,15 @@ public sealed class DetectionEngine(List<Rule> rules, Thresholds t, IpList white
             var users = w.Q.Select(x => x.Tag).Where(x => x.Length > 0).Distinct().Take(50).ToList();
             if (users.Count >= t.SprayUsers) ReportAll(Spray, e, w, $"{users.Count} Benutzer in {t.WindowMinutes} min: {string.Join(", ", users.Take(8))}", true);
             else if (fails >= t.BruteForceFailures) ReportAll(Brute, e, w, $"{fails} Fehlversuche in {t.WindowMinutes} min" + (users.Count > 0 ? ": " + string.Join(", ", users.Take(5)) : ""), true);
+        }
+        if (e.IpIsProxy && count && user.Length > 0)
+        {
+            var w = Push("pfail|" + user, "", e);
+            if (w.Q.Count >= t.BruteForceFailures)
+            {
+                foreach (var x in w.Q) x.Ev.MarkAttack(BruteUser.Title, BruteUser.Category, BruteUser.Severity);
+                Report(BruteUser, BruteUser.Severity, user, e, $"{w.Q.Count} Fehlversuche in {t.WindowMinutes} min", true, w.Q.Count);
+            }
         }
         if (user.Length > 0 && ipOk)
         {

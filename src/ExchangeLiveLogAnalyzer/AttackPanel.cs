@@ -21,7 +21,8 @@ internal sealed class AttackPanel : UserControl
     {
         _app = app;
         var bar = Ui.Bar(Ui.Button("IP sperren…", (_, _) => { if (_sel is { } f && _app.AskBlock(this, f.ClientIp, f.Title, f.IpVerified)) _g.Invalidate(); }),
-            Ui.Button("IP in Whitelist…", (_, _) => Whitelist()), Ui.Button("Im Live-Log zeigen", (_, _) => { if (_sel is { ClientIp.Length: > 0 } f) ShowInLog?.Invoke(f.ClientIp); }),
+            Ui.Button("IP in Whitelist…", (_, _) => Whitelist()),
+            Ui.Button("Ist mein Proxy…", (_, _) => { if (_sel is { ClientIp.Length: > 0 } f) { Ui.AskProxy(this, _app, f.ClientIp); Reload(); } }), Ui.Button("Im Live-Log zeigen", (_, _) => { if (_sel is { ClientIp.Length: > 0 } f) ShowInLog?.Invoke(f.ClientIp); }),
             Ui.Button("Erledigt", (_, _) => { if (_sel is { } f) { f.Acknowledged = !f.Acknowledged; Reload(); } }), Ui.Button("CSV-Export…", (_, _) => ExportCsv()),
             Ui.Button("Eigene Regeln…", (_, _) => EditRules()), Ui.Button("Liste leeren", (_, _) => { _app.Findings.Clear(); Reload(); }), _done);
         _g.VirtualMode = true;
@@ -51,7 +52,7 @@ internal sealed class AttackPanel : UserControl
 
     private string Cell(Finding f, int c) => c switch
     {
-        0 => Ui.Name(f.Severity), 1 => (f.Acknowledged ? "✓ " : "") + f.Title, 2 => f.Category, 3 => f.ClientIp, 4 => f.User, 5 => f.Server, 6 => f.Count.ToString("N0"),
+        0 => Ui.Name(f.Severity), 1 => (f.Acknowledged ? "✓ " : "") + f.Title, 2 => f.Category, 3 => f.ClientIp.Length > 0 ? f.ClientIp : f.Category is "Admin-Aktion" ? "" : "unbekannt", 4 => f.User, 5 => f.Server, 6 => f.Count.ToString("N0"),
         7 => f.FirstUtc.ToLocalTime().ToString("dd.MM. HH:mm:ss"), 8 => f.LastUtc.ToLocalTime().ToString("dd.MM. HH:mm:ss"),
         9 => f.ClientIp.Length > 0 && _app.Blocks.IsBlocked(f.ClientIp) ? (_app.Config.Block.DryRun ? "Probelauf" : "gesperrt") : "", _ => f.Detail,
     };

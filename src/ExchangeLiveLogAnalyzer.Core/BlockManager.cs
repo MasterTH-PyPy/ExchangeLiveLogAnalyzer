@@ -66,7 +66,7 @@ public sealed class BlockManager : IDisposable
     {
         if (!IpUtil.TryNormalize(ip, out var n) || n != ip) return "keine gültige IP-Adresse";
         if (IpUtil.IsPrivate(ip)) return "private oder lokale Adresse";
-        if (new IpList(_cfg.TrustedProxies).Contains(ip)) return "eigener Reverse-Proxy";
+        if (_cfg.EffectiveProxies().Contains(ip)) return "eigener Reverse-Proxy";
         if (new IpList(_cfg.Whitelist).Contains(ip)) return "steht in der Whitelist";
         if (_cfg.Servers.Any(s => s.Fqdn == ip || s.Name == ip)) return "eigener Exchange-Server";
         if (_cfg.Firewalls.Any(f => Uri.TryCreate(f.Url, UriKind.Absolute, out var u) && u.Host.Trim('[', ']') == ip)) return "eigene Firewall";

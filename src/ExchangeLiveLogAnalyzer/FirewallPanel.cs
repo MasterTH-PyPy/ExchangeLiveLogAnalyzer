@@ -96,7 +96,7 @@ internal sealed class FirewallPanel : UserControl
         using var d = new FirewallDialog(f, _app.Config.Firewalls.Where(x => x != f).Select(x => x.Name));
         if (d.ShowDialog(this) != DialogResult.OK) return;
         _app.Config.Firewalls = f is null ? [.. _app.Config.Firewalls, d.Result] : [.. _app.Config.Firewalls.Select(x => x == f ? d.Result : x)];
-        _app.SaveQuiet(); FillTargets();
+        _app.Save(); FillTargets();     // Die Firewall-IP gilt ab jetzt auch als Proxy
     }
 
     private void Remove()

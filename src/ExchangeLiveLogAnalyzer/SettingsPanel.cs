@@ -56,6 +56,9 @@ internal sealed class SettingsPanel : UserControl
         _proxies.Text = string.Join(", ", c.TrustedProxies); _xff.Text = c.ForwardedForField;
         Set(_poll, c.PollMs); Set(_back, c.BackfillKb); Set(_max, c.MaxEvents); Set(_months, c.CveMonths);
 
+        Action reload = () => _proxies.Text = string.Join(", ", _app.Config.TrustedProxies);
+        _app.ConfigChanged += reload; Disposed += (_, _) => _app.ConfigChanged -= reload;
+
         var bar1 = Ui.Bar(Ui.Button("Aus AD auslesen", async (_, _) => await FromAdAsync()), Ui.Label("DC/Domäne:"), _dc, Ui.Label("Benutzer:"), _user, Ui.Label("Kennwort:"), _pw,
             Ui.Button("Server von Hand hinzufügen", (_, _) => { _servers.Add(new ExchangeServer { Name = "Neuer Server" }); Edit(_sg, 1); }),
             Ui.Button("Entfernen", (_, _) => Remove(_sg, _servers)), Ui.Button("Zugriff testen", async (_, _) => await TestAsync()));

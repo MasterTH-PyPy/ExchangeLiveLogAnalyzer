@@ -52,6 +52,12 @@ internal static class Ui
     public static void DoubleBuffer(Control c) =>
         typeof(Control).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(c, true);
 
+    public static void AskProxy(IWin32Window o, AppState app, string ip)
+    {
+        if (MessageBox.Show(o, $"{ip} als eigenen Reverse-Proxy bzw. eigene Firewall eintragen?\n\nFunde zu dieser IP werden verworfen, sie gilt nie mehr als Angreifer. Steht X-Forwarded-For im IIS-Log, zeigt das Tool ab dann die echte IP dahinter.\n\nNur eigene Geräte eintragen: Deren X-Forwarded-For wird vertraut.",
+            "Reverse-Proxy", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) app.AddProxy(ip);
+    }
+
     public static void Open(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     public static void Error(IWin32Window o, string t) => MessageBox.Show(o, t, "Fehler", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 

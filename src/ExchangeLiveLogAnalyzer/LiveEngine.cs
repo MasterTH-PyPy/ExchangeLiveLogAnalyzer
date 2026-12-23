@@ -18,19 +18,31 @@ internal sealed class LiveEngine : IDisposable
 {
     private const int MaxQueue = 100_000;
     private readonly CancellationTokenSource _cts = new();
+    private readonly ClientIpResolver _ips;
+    private volatile DetectionEngine _det;
+    /// <summary>Alles, was einen echten Neustart erfordert. Bleibt es gleich, genügt <see cref="Refresh"/>.</summary>
+    public string Signature { get; }
+
+    public static string SignatureOf(AppConfig c) => System.Text.Json.JsonSerializer.Serialize(new { S = c.Servers.Where(s => s.Enabled).Select(s => new { s.Name, s.Fqdn, s.InstallPath, s.IisLogPath }), Q = c.Sources.Where(s => s.Enabled), c.PollMs, c.BackfillKb });
+
+    /// <summary>Übernimmt Proxys, Whitelist, Schwellwerte und Regeln im laufenden Betrieb.</summary>
+    public void Refresh(AppState app) { _ips.Update(app.Config.EffectiveProxies(), app.Config.ForwardedForField); _det = app.CreateDetector(true, out _); }
     private readonly BlockingCollection<List<LogEvent>> _raw = new(500);
     /// <summary>Fertig geprüfte Einträge für die Anzeige.</summary>
     public ConcurrentQueue<LogEvent> Queue { get; } = new();
+    /// <summary>Je Datei der Stand beim Start: Ältere Zeilen hat ein vorheriger Lauf bereits verarbeitet.</summary>
+    private readonly Dictionary<string, DateTime> _first = [];
     public string? RuleError { get; }
     public List<SourceStatus> Sources { get; } = [];
 
     public LiveEngine(AppState app)
     {
         var c = app.Config;
-        var ips = app.CreateResolver();
-        var det = app.CreateDetector(true, out var ruleErr);
+        Signature = SignatureOf(c);
+        var ips = _ips = app.CreateResolver();
+        var det = _det = app.CreateDetector(true, out var ruleErr);
         RuleError = ruleErr;
-        new Thread(() => DetectLoop(det, app.Traffic)) { IsBackground = true, Name = "Angriffserkennung" }.Start();
+        new Thread(() => DetectLoop(app)) { IsBackground = true, Name = "Angriffserkennung" }.Start();
         foreach (var s in c.Servers.Where(s => s.Enabled && s.Host.Length > 0))
             foreach (var t in c.Sources.Where(t => t.Enabled))
             {
@@ -61,15 +73,20 @@ internal sealed class LiveEngine : IDisposable
     }
 
     /// <summary>Ein einziger Thread für die Erkennung, damit Zeitfenster ohne Sperren auskommen und die Oberfläche frei bleibt.</summary>
-    private void DetectLoop(DetectionEngine det, TrafficStore traffic)
+    private void DetectLoop(AppState app)
     {
         try
         {
             foreach (var batch in _raw.GetConsumingEnumerable(_cts.Token))
             {
+                var det = _det;
                 foreach (var e in batch)
                 {
-                    try { det.Process(e); traffic.Add(e); }
+                    var key = e.File.Length > 0 ? e.File : e.Server + "|" + e.Source;
+                    _first.TryAdd(key, app.LastSeen.GetValueOrDefault(key));
+                    if (e.Utc <= _first[key]) continue;
+                    if (e.Utc > app.LastSeen.GetValueOrDefault(key)) app.LastSeen[key] = e.Utc;
+                    try { det.Process(e); app.Traffic.Add(e); }
                     catch (Exception ex) when (ex is FormatException or ArgumentException) { }   // eine kaputte Zeile darf die Erkennung nicht beenden
                     Queue.Enqueue(e);
                 }

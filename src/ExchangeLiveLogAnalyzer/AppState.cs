@@ -52,6 +52,15 @@ internal sealed class AppState
     }
 
     /// <summary>Speichert Anzeigeeinstellungen, ohne das Mitlesen neu zu starten.</summary>
+    /// <summary>Trägt eine IP als Reverse-Proxy ein und verwirft die ihr fälschlich zugeordneten Funde.</summary>
+    public void AddProxy(string ip)
+    {
+        if (!Config.TrustedProxies.Contains(ip)) Config.TrustedProxies = [.. Config.TrustedProxies, ip];
+        Findings.RemoveIp(ip);
+        Blocks.Unblock(ip);
+        Save();
+    }
+
     public void SaveQuiet() => Config.Save(ConfigPath);
 
     /// <summary>Sperrt nach Rückfrage. Liefert false, wenn abgelehnt oder abgebrochen.</summary>
@@ -75,7 +84,10 @@ internal sealed class AppState
         s.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
         s.Host.Split('.')[0].Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
 
-    public ClientIpResolver CreateResolver() => new(new IpList(Config.TrustedProxies), Config.ForwardedForField);
+    public ClientIpResolver CreateResolver() => new(Config.EffectiveProxies(), Config.ForwardedForField);
+
+    /// <summary>Je Logdatei der zuletzt verarbeitete Zeitpunkt, damit ein Neustart des Mitlesens nichts doppelt zählt.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> LastSeen { get; } = new();
 
     public static string Protect(string s) => s.Length == 0 ? "" :
         Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(s), null, DataProtectionScope.CurrentUser));

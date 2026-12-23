@@ -68,13 +68,15 @@ Das Tool gleicht die Sperren alle 5 Minuten ab. Läuft es nicht, werden weder ne
 
 HttpProxy- und Message-Tracking-Logs enthalten Größen. Für IIS im IIS-Manager unter „Protokollierung → Felder auswählen“ `sc-bytes` und `cs-bytes` aktivieren.
 
-### Reverse-Proxy (HAProxy)
+### Reverse-Proxy (HAProxy) und echte Client-IP
 
-Ohne Anpassung steht im IIS-Log nur die IP des Proxys. Dafür nötig:
+Ohne Anpassung steht im IIS-Log nur die IP des Proxys. Nötig sind drei Schritte:
 
-1. HAProxy: `option forwardfor`
-2. IIS-Manager → Protokollierung → Felder auswählen → benutzerdefiniertes Feld `X-Forwarded-For` (Quelltyp Anforderungsheader)
-3. Im Tool die Proxy-Adressen eintragen
+1. **HAProxy**: Frontend im Modus HTTP mit SSL-Offloading, dazu `option forwardfor` (pfSense: Frontend → Advanced settings → *Use "forwardfor" option*). Im TCP-Modus (SSL-Durchleitung) kann kein Header eingefügt werden.
+2. **IIS** auf jedem Exchange-Server: Default Web Site → Protokollierung → Felder auswählen → Feld hinzufügen: Name und Quelle `X-Forwarded-For`, Quelltyp *Anforderungsheader*. Die Site startet dabei neu, Server daher nacheinander umstellen. Neue Logs heißen dann `u_ex…_x.log`.
+3. **Im Tool** die Adresse eintragen, mit der der Proxy beim Exchange ankommt: „Angriffe → Ist mein Proxy…“ oder „Server & Quellen → Reverse-Proxys“. Adressen eingetragener Firewalls gelten automatisch als Proxy.
+
+Fehlt der Header, meldet das Tool Angriffe auf Konten mit „unbekannt“ statt der Proxy-IP und weist in der Statuszeile darauf hin.
 
 ## Hinweise
 

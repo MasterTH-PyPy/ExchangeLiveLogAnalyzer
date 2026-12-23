@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <Company>SonOG</Company>
     <Product>Exchange Live Log Analyzer</Product>
     <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
