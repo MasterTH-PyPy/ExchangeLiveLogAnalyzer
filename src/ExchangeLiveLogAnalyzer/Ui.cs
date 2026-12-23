@@ -19,6 +19,12 @@ internal static class Ui
     public static FlowLayoutPanel Bar(params Control[] c)
     {
         var p = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(3) };
+        foreach (var x in c)
+        {
+            // Ohne Top/Bottom-Anker zentriert das FlowLayoutPanel vertikal in der Zeile, unabhängig von Schrift und Skalierung.
+            x.Anchor = AnchorStyles.Left;
+            x.Margin = new Padding(x.Margin.Left, 3, x.Margin.Right, 3);
+        }
         p.Controls.AddRange(c);
         return p;
     }
