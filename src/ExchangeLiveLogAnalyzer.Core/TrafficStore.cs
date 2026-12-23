@@ -10,7 +10,7 @@ public sealed record TrafficResult(List<TrafficPoint> Points, List<TrafficTop> T
 /// <summary>Minutengenaue Summen je Server und IP für 24 Stunden, unabhängig vom Eintragslimit der Live-Ansicht.</summary>
 public sealed class TrafficStore
 {
-    private sealed class Sum { public long In, Out, Count; }
+    private struct Sum { public long In, Out; public int Count; }
     private readonly SortedDictionary<long, Dictionary<(TrafficKind, string Server, string Ip), Sum>> _min = [];
     private const int Keep = 24 * 60, MaxPerMinute = 5000;
 
@@ -22,25 +22,44 @@ public sealed class TrafficStore
         long m = e.Utc.Ticks / TimeSpan.TicksPerMinute;
         lock (_min)
         {
-            if (!_min.TryGetValue(m, out var d))
-            {
-                _min[m] = d = [];
-                long limit = _min.Keys.Last() - Keep;
-                while (_min.Keys.First() < limit) _min.Remove(_min.Keys.First());
-            }
-            var key = (kind, e.Server, e.ClientIp);
-            if (!d.TryGetValue(key, out var s))
-            {
-                if (d.Count >= MaxPerMinute) key = (kind, e.Server, "(weitere)");
-                if (!d.TryGetValue(key, out s)) d[key] = s = new Sum();
-            }
-            s.In += Math.Max(0, e.BytesIn); s.Out += Math.Max(0, e.BytesOut); s.Count++;
+            // Verdichtete Zeiträume nicht wieder aufreißen: Nachzügler landen im passenden Block.
+            long last = _min.Count > 0 ? Math.Max(_last, m) : m;
+            m = Floor(m, last);
+            if (m < last - Keep) return;
+            if (last > _last) { _last = last; if (last >= _nextCompact) { Condense(); _nextCompact = last + 5; } }
+            if (!_min.TryGetValue(m, out var d)) _min[m] = d = [];
+            AddTo(d, (kind, e.Server, e.ClientIp), Math.Max(0, e.BytesIn), Math.Max(0, e.BytesOut), 1);
+        }
+    }
+
+    private long _last = long.MinValue, _nextCompact;
+
+    /// <summary>Bis 130 Minuten minutengenau, bis 6 Stunden in 5-Minuten-, danach in 15-Minuten-Blöcken, passend zu den Stufen des Graphen.</summary>
+    private static long Floor(long m, long last) => last - m <= 130 ? m : last - m <= 375 ? m - m % 5 : m - m % 15;
+
+    private static void AddTo(Dictionary<(TrafficKind, string Server, string Ip), Sum> d, (TrafficKind, string, string) key, long i, long o, int n)
+    {
+        if (d.Count >= MaxPerMinute && !d.ContainsKey(key)) key.Item3 = "(weitere)";
+        ref var s = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(d, key, out _);
+        s.In += i; s.Out += o; s.Count += n;
+    }
+
+    private void Condense()
+    {
+        foreach (var k in _min.Keys.ToList())
+        {
+            if (k < _last - Keep) { _min.Remove(k); continue; }
+            long f = Floor(k, _last);
+            if (f == k) continue;
+            var src = _min[k]; _min.Remove(k);
+            if (!_min.TryGetValue(f, out var dst)) { _min[f] = src; continue; }
+            foreach (var (key, v) in src) AddTo(dst, key, v.In, v.Out, v.Count);
         }
     }
 
     public List<TrafficKind> Available() { lock (_min) return [.. _min.Values.SelectMany(d => d.Keys.Select(k => k.Item1)).Distinct().Order()]; }
     public List<string> Servers() { lock (_min) return [.. _min.Values.SelectMany(d => d.Keys.Select(k => k.Server)).Distinct().Order()]; }
-    public void Clear() { lock (_min) _min.Clear(); }
+    public void Clear() { lock (_min) { _min.Clear(); _last = long.MinValue; _nextCompact = 0; } }
 
     /// <summary>Endet beim neuesten Eintrag, damit auch importierte ältere Logs sinnvoll dargestellt werden.</summary>
     public TrafficResult Query(TrafficKind kind, int minutes, string? server, Func<string, bool>? hideIp)
@@ -49,9 +68,8 @@ public sealed class TrafficStore
         lock (_min)
         {
             if (_min.Count == 0) return new([], [], [], TimeSpan.FromMinutes(step));
-            long last = _min.Keys.Last() / step, first = last - minutes / step + 1;
+            long last = _last / step, first = last - minutes / step + 1;
             var pts = new Sum[last - first + 1];
-            for (int i = 0; i < pts.Length; i++) pts[i] = new Sum();
             var ips = new Dictionary<string, Sum>(); var srv = new Dictionary<string, Sum>();
             foreach (var (m, d) in _min)
             {
@@ -60,10 +78,12 @@ public sealed class TrafficStore
                 foreach (var ((k, s, ip), v) in d)
                 {
                     if (k != kind || (server is not null && s != server) || (hideIp?.Invoke(ip) ?? false)) continue;
-                    foreach (var t in (Sum[])[pts[b - first], Get(ips, ip.Length > 0 ? ip : "(ohne IP)"), Get(srv, s)]) { t.In += v.In; t.Out += v.Out; t.Count += v.Count; }
+                    Plus(ref pts[b - first], v);
+                    Plus(ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(ips, ip.Length > 0 ? ip : "(ohne IP)", out _), v);
+                    Plus(ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(srv, s, out _), v);
                 }
             }
-            static Sum Get(Dictionary<string, Sum> x, string n) => x.TryGetValue(n, out var s) ? s : x[n] = new Sum();
+            static void Plus(ref Sum t, in Sum v) { t.In += v.In; t.Out += v.Out; t.Count += v.Count; }
             static List<TrafficTop> Top(Dictionary<string, Sum> x) => [.. x.Select(p => new TrafficTop(p.Key, p.Value.In, p.Value.Out, p.Value.Count)).OrderByDescending(p => p.In + p.Out).Take(50)];
             return new([.. pts.Select((p, i) => new TrafficPoint(new DateTime((first + i) * step * TimeSpan.TicksPerMinute, DateTimeKind.Utc), p.In, p.Out, p.Count))], Top(ips), Top(srv), TimeSpan.FromMinutes(step));
         }

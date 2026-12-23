@@ -61,7 +61,7 @@ internal sealed class LiveEngine : IDisposable
                         () => new LogParser(t.Kind, st.Server, t.Name, t.Backend, ips));
                     run = () => FileLoop(st, tail, Math.Max(250, c.PollMs));
                 }
-                new Thread(run) { IsBackground = true, Name = $"{st.Server}/{t.Id}" }.Start();
+                new Thread(run, 256 * 1024) { IsBackground = true, Name = $"{st.Server}/{t.Id}" }.Start();
             }
     }
 
@@ -75,6 +75,7 @@ internal sealed class LiveEngine : IDisposable
     /// <summary>Ein einziger Thread für die Erkennung, damit Zeitfenster ohne Sperren auskommen und die Oberfläche frei bleibt.</summary>
     private void DetectLoop(AppState app)
     {
+        var pool = new StringPool();
         try
         {
             foreach (var batch in _raw.GetConsumingEnumerable(_cts.Token))
@@ -88,6 +89,7 @@ internal sealed class LiveEngine : IDisposable
                     if (e.Utc > app.LastSeen.GetValueOrDefault(key)) app.LastSeen[key] = e.Utc;
                     try { det.Process(e); app.Traffic.Add(e); }
                     catch (Exception ex) when (ex is FormatException or ArgumentException) { }   // eine kaputte Zeile darf die Erkennung nicht beenden
+                    e.Compact(pool);
                     Queue.Enqueue(e);
                 }
                 while (Queue.Count > MaxQueue && !_cts.Token.WaitHandle.WaitOne(100)) { }
@@ -138,6 +140,8 @@ internal sealed class LiveEngine : IDisposable
         while (!_cts.Token.WaitHandle.WaitOne(st.Connected ? ms : 15_000));
     }
 
+    private static readonly FieldSchema EventSchema = new(["Provider", "EventId", "RecordId"]);
+
     private static LogEvent Map(SourceStatus st, EventRecord rec)
     {
         string? text = null;
@@ -151,7 +155,7 @@ internal sealed class LiveEngine : IDisposable
             Target = $"{rec.ProviderName}: {text.ReplaceLineEndings(" ")}",
             Raw = text,
             EventLevel = rec.Level switch { 1 => Severity.Critical, 2 => Severity.High, 3 => Severity.Medium, _ => Severity.Info },
-            Schema = new FieldSchema(["Provider", "EventId", "RecordId"]),
+            Schema = EventSchema,
             Values = [rec.ProviderName ?? "", rec.Id.ToString(), rec.RecordId?.ToString() ?? ""],
         };
     }

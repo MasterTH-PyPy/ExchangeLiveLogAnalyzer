@@ -76,10 +76,13 @@ Ohne Anpassung steht im IIS-Log nur die IP des Proxys. Nötig sind drei Schritte
 2. **IIS** auf jedem Exchange-Server: Default Web Site → Protokollierung → Felder auswählen → Feld hinzufügen: Name und Quelle `X-Forwarded-For`, Quelltyp *Anforderungsheader*. Die Site startet dabei neu, Server daher nacheinander umstellen. Neue Logs heißen dann `u_ex…_x.log`.
 3. **Im Tool** die Adresse eintragen, mit der der Proxy beim Exchange ankommt: „Angriffe → Ist mein Proxy…“ oder „Server & Quellen → Reverse-Proxys“. Adressen eingetragener Firewalls gelten automatisch als Proxy.
 
+Zeilen mit „(Proxy-Check)“ sind Verfügbarkeitsprüfungen des Proxys selbst und haben keinen Client. Zum Ausblenden die Proxy-IP als Ausschluss anlegen, echte Clients erscheinen dann weiterhin mit ihrer eigenen IP.
+
 Fehlt der Header, meldet das Tool Angriffe auf Konten mit „unbekannt“ statt der Proxy-IP und weist in der Statuszeile darauf hin.
 
 ## Hinweise
 
+- Speicherbedarf: grob 0,8 KB je Eintrag, der aktuelle Wert steht in der Statuszeile. Weniger geht über „Server & Quellen → Max. Einträge“ oder durch Abschalten nicht benötigter Quellen.
 - IIS schreibt Logs gepuffert, Einträge erscheinen deshalb verzögert.
 - „CVE-Daten online aktualisieren“ nutzt die MSRC-CVRF-API und den CISA-KEV-Katalog. Die eingebaute Liste (Stand 22.12.2026) enthält die CVEs der Exchange-Updates ab Dezember 2025, Älteres nur in Auswahl.
 - Die Prüfung auf Mitigation M2 sucht die CSP-Regel in der IIS-Konfiguration. Verbindlich ist `Get-ExchangeServer | fl Name,MitigationsApplied`.

@@ -6,12 +6,16 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>0.2.1</Version>
+    <!-- Speicher früher zurückgeben, statt auf Vorrat zu behalten -->
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
+    <Version>0.3.0</Version>
     <Company>SonOG</Company>
     <Product>Exchange Live Log Analyzer</Product>
     <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
     <ProjectReference Include="..\ExchangeLiveLogAnalyzer.Core\ExchangeLiveLogAnalyzer.Core.csproj" />
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
   </ItemGroup>

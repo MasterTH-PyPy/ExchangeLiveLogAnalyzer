@@ -17,6 +17,7 @@ public sealed class ClientIpResolver(IpList trustedProxies, string xffField)
     /// <summary>Bewertet bereits gelesene Zeilen neu, wenn sich die Proxyliste geändert hat.</summary>
     public void Reapply(LogEvent e)
     {
+        if (e.Kind is not (LogKind.Iis or LogKind.HttpErr or LogKind.SmtpReceive or LogKind.SmtpSend)) return;
         var peer = e.Kind switch { LogKind.Iis or LogKind.HttpErr => e.Get("c-ip"), LogKind.SmtpReceive or LogKind.SmtpSend => e.Get("remote-endpoint"), _ => "" };
         if (peer.Length == 0) return;
         e.IpIsProxy = e.IpVerified = false;
@@ -62,18 +63,18 @@ public sealed partial class LogParser(LogKind kind, string server, string source
             {
                 var f = line[8..].Trim();
                 _csv = f.Contains(',');
-                _schema = new FieldSchema(f.Split(_csv ? ',' : ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                _schema = new FieldSchema(f.Split(_csv ? ',' : ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), _csv);
             }
             return null;
         }
         if (_csv && IsHeader(line))
         {
-            _schema = new FieldSchema(line.Split(',', StringSplitOptions.TrimEntries));
+            _schema = new FieldSchema(line.Split(',', StringSplitOptions.TrimEntries), true);
             return null;
         }
         if (_schema is null) return null;
 
-        var v = _csv ? SplitCsv(line) : line.Split(' ');
+        var v = Split(line, _csv);
         if (v.Length < Math.Min(3, _schema.Names.Length)) return null;
         var ev = new LogEvent { Server = server, Source = source, Kind = kind, Backend = backend, Raw = line, Schema = _schema, Values = v, File = File };
         if (!FillTime(ev)) return null;
@@ -180,6 +181,8 @@ public sealed partial class LogParser(LogKind kind, string server, string source
             if (IpUtil.TryNormalize(ev.Get(f), out var ip)) { ev.ClientIp = ip; break; }
         ev.Target = ev.Raw.Length > 600 ? ev.Raw[..600] : ev.Raw;
     }
+
+    public static string[] Split(string line, bool csv) => csv ? SplitCsv(line) : line.Split(' ');
 
     public static string[] SplitCsv(string line)
     {

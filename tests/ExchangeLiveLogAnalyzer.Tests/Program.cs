@@ -21,6 +21,7 @@ var a = iis.Parse(@"2026-12-23 11:00:01 10.0.0.10 POST /owa/auth.owa a=b 443 PFU
 Eq("iis ip", a.ClientIp, "203.0.113.7"); Eq("iis verifiziert", a.IpVerified, true); Eq("iis user", a.User, @"PFUNGSTADT\mueller");
 Eq("iis ziel", a.Target, "/owa/auth.owa?a=b"); Eq("iis status", a.Status, 302); Eq("iis ua", a.UserAgent, "Mozilla/5.0 (X)"); Eq("iis utc", a.Utc, new DateTime(2026, 12, 23, 11, 0, 1, DateTimeKind.Utc));
 var b = iis.Parse("2026-12-23 11:00:02 10.0.0.10 GET / - 443 - 10.0.0.5 - - 500 0 0 1 -")!;
+Eq("proxy-check", iis.Parse("2026-12-23 11:00:02 10.0.0.10 OPTIONS / &cafeReqId=1 443 - 10.0.0.5 - - 302 0 0 1 -")!.IsProxyCheck && !b.IsProxyCheck, true);
 Eq("proxy ohne xff", b.IpIsProxy, true); Eq("500 = High", b.Level, Severity.High);
 var c = iis.Parse("2026-12-23 11:00:02 10.0.0.10 GET / - 443 - 198.51.100.1 - - 200 0 0 1 1.1.1.1")!;
 Eq("fremder xff ignoriert", c.ClientIp, "198.51.100.1");
@@ -141,6 +142,21 @@ var q1 = ts.Query(TrafficKind.Iis, 60, null, null);
 Eq("traffic summe", (q1.Points.Sum(p => p.In), q1.Points.Sum(p => p.Out), q1.Points.Count), (3200L, 16000L, 60));
 Eq("traffic ausschluss", ts.Query(TrafficKind.Iis, 60, null, i => i == "10.2.2.2").Points.Sum(p => p.Out), 15000L);
 Eq("format", TrafficStore.Format(512), "512 B");
+
+// --- Speicherschonende Ablage verhält sich wie das Original
+var pool = new StringPool();
+foreach (var (parser, line) in new[] { (iis, a.Raw), (smtp, s2.Raw), (hp, h.Raw), (mt, "2026-12-23T11:00:04Z,192.0.2.1,DELIVER,a@x.de,\"Hallo, \"\"Wält\"\"\",b@x.de") })
+{
+    var o = parser.Parse(line)!; var k = parser.Parse(line)!; k.Compact(pool); k.Compact(pool);
+    Eq("compact raw", k.Raw, o.Raw); Eq("compact felder", string.Join("|", k.Values), string.Join("|", o.Values)); Eq("compact ziel", k.Target, o.Target);
+}
+Eq("compact filter", F("s-port:443", Pack(iis.Parse(a.Raw)!)) && F("/auth\\.owa/", Pack(iis.Parse(a.Raw)!)), true);
+LogEvent Pack(LogEvent e) { e.Compact(pool); return e; }
+var tl = new TrafficStore(); var tb = new DateTime(2026, 12, 23, 0, 0, 0, DateTimeKind.Utc);
+for (int m = 0; m < 1440; m++) tl.Add(new LogEvent { Kind = LogKind.Iis, Utc = tb.AddMinutes(m), Server = "s", ClientIp = "1.1.1.1", BytesIn = 1, BytesOut = 2 });
+foreach (var (min, n) in new[] { (30, 30L), (120, 120L), (360, 360L), (1440, 1440L) })
+{ var q = tl.Query(TrafficKind.Iis, min, null, null); Eq($"verdichtet {min}", (q.Points.Sum(p => p.In), q.Points.Sum(p => p.Count), q.Points.Min(p => p.In) == q.Points.Max(p => p.In)), (n, n, true)); }
+tl.Add(new LogEvent { Kind = LogKind.Iis, Utc = tb.AddMinutes(100), Server = "s", ClientIp = "1.1.1.1", BytesIn = 5, BytesOut = 0 }); Eq("nachzügler", tl.Query(TrafficKind.Iis, 1440, null, null).Points.Sum(p => p.In), 1445L);
 
 // --- Firewalls gegen nachgestellte APIs
 var cfg = new AppConfig { TrustedProxies = ["10.0.0.5"], Whitelist = ["198.51.100.0/24"] };

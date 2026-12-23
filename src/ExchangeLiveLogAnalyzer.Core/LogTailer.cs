@@ -9,7 +9,7 @@ namespace ExchangeLiveLogAnalyzer.Core;
 public sealed class LogTailer(string directory, string pattern, bool recursive, int backfillBytes, Func<LogParser> parserFactory)
 {
     private const int MaxChunk = 4 << 20, ActivePerDir = 3;
-    private sealed class State { public long Offset; public required LogParser Parser; }
+    private sealed class State { public long Offset; public required LogParser Parser; public bool Newest; public DateTime NextPoll; public int Idle; }
 
     private readonly Dictionary<string, State> _files = new(StringComparer.OrdinalIgnoreCase);
     private List<string> _active = [];
@@ -30,6 +30,8 @@ public sealed class LogTailer(string directory, string pattern, bool recursive, 
             LastError = null;
             foreach (var f in _active)
             {
+                // Ältere Dateien und solche ohne neue Daten nur gelegentlich öffnen, das spart CPU und Netzlast.
+                if (_files.TryGetValue(f, out var fs) && DateTime.UtcNow < fs.NextPoll) continue;
                 try { ReadNew(f, res); }
                 catch (FileNotFoundException) { _files.Remove(f); _nextScan = DateTime.MinValue; }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { LastError = ex.Message; }
@@ -50,9 +52,11 @@ public sealed class LogTailer(string directory, string pattern, bool recursive, 
             foreach (var f in g.OrderByDescending(f => f.CreationTimeUtc > f.LastWriteTimeUtc ? f.CreationTimeUtc : f.LastWriteTimeUtc).ThenByDescending(f => f.Name).Take(ActivePerDir))
             {
                 act.Add(f.FullName);
-                if (_files.ContainsKey(f.FullName)) continue;
+                bool newest = act.Count == 1 || Path.GetDirectoryName(act[^2]) != f.DirectoryName;
+                if (_files.TryGetValue(f.FullName, out var known)) { if (newest && !known.Newest) known.NextPoll = default; known.Newest = newest; continue; }
                 var st = new State { Parser = parserFactory() };
                 st.Parser.File = f.FullName;
+                st.Newest = newest;
                 // Beim Start nur das Ende lesen, später auftauchende Dateien (Rotation) komplett.
                 if (_first) st.Offset = -1;
                 _files[f.FullName] = st;
@@ -66,7 +70,7 @@ public sealed class LogTailer(string directory, string pattern, bool recursive, 
     private void ReadNew(string file, List<LogEvent> res)
     {
         var st = _files[file];
-        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536);
+        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1);
         long len = fs.Length;
         bool partial = false;
         if (st.Offset < 0)
@@ -76,11 +80,20 @@ public sealed class LogTailer(string directory, string pattern, bool recursive, 
             partial = st.Offset > 0;
         }
         if (len < st.Offset) { st.Offset = 0; }   // Datei wurde gekürzt/neu angelegt
-        if (len == st.Offset) return;
+        if (len == st.Offset) { st.NextPoll = DateTime.UtcNow.AddSeconds(st.Newest ? Math.Min(5, ++st.Idle / 5) : 10); return; }
+        st.Idle = 0;
 
         fs.Position = st.Offset;
-        var buf = new byte[(int)Math.Min(MaxChunk, len - st.Offset)];
-        int n = fs.ReadAtLeast(buf, buf.Length, false);
+        int want = (int)Math.Min(MaxChunk, len - st.Offset);
+        var buf = System.Buffers.ArrayPool<byte>.Shared.Rent(want);
+        try { ReadLines(fs, st, buf, want, partial, res); }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(buf); }
+    }
+
+    private static void ReadLines(FileStream fs, State st, byte[] buf, int want, bool partial, List<LogEvent> res)
+    {
+        int n = fs.ReadAtLeast(buf.AsSpan(0, want), want, false);
+        if (n == 0) return;
         int end = Array.LastIndexOf(buf, (byte)'\n', n - 1);
         if (end < 0)
         {
@@ -90,8 +103,12 @@ public sealed class LogTailer(string directory, string pattern, bool recursive, 
         st.Offset += end + 1;
         int start = 0;
         if (partial) start = Array.IndexOf(buf, (byte)'\n', 0, end + 1) + 1;
-        foreach (var line in Encoding.UTF8.GetString(buf, start, end + 1 - start).Split('\n'))
-            if (st.Parser.Parse(line) is { } ev) res.Add(ev);
+        while (start <= end)
+        {
+            int nl = Array.IndexOf(buf, (byte)'\n', start, end + 1 - start);
+            if (st.Parser.Parse(Encoding.UTF8.GetString(buf, start, nl - start)) is { } ev) res.Add(ev);
+            start = nl + 1;
+        }
     }
 
     private static void ReadHeader(FileStream fs, LogParser p)

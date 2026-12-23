@@ -43,7 +43,7 @@ internal sealed class LivePanel : UserControl
         _app = app;
         _start = Ui.Button("▶ Start", (_, _) => Toggle());
         var bar = Ui.Bar(_start, _pause, _scroll, Ui.Label("Filter:"), _search,
-            Ui.Button("Dateien öffnen…", async (_, _) => await ImportAsync()), Ui.Button("CSV-Export…", (_, _) => ExportCsv()), Ui.Button("Leeren", (_, _) => { _all.Clear(); Rebuild(); }));
+            Ui.Button("Dateien öffnen…", async (_, _) => await ImportAsync()), Ui.Button("CSV-Export…", (_, _) => ExportCsv()), Ui.Button("Leeren", (_, _) => { _all.Clear(); _all.TrimExcess(); _selected = null; Rebuild(); GC.Collect(); }));
         _attackSev.Items.AddRange(["Alle", "ab Mittel", "ab Hoch", "nur Kritisch"]); _attackSev.SelectedIndex = 0;
         _attackCat.Items.Add("Alle Arten"); _attackCat.Items.AddRange(DetectionEngine.Categories); _attackCat.SelectedIndex = 0;
         _attackSev.SelectedIndexChanged += (_, _) => AttackFilterChanged(_attackSev.SelectedIndex > 0);
@@ -58,7 +58,7 @@ internal sealed class LivePanel : UserControl
             "ip:203.0.113   ip:10.0.0.0/8   user:mueller   status:5xx   status:>=400   src:smtp   server:exse   url:/ecp   ua:python\n" +
             "\"Text mit Leerzeichen\"   /regulärer.*ausdruck/   beliebige Logspalte, z. B. connector-id:Default");
 
-        foreach (var (t, w) in new[] { ("Zeit", 140), ("Server", 90), ("Quelle", 140), ("IP", 120), ("Benutzer", 150), ("Methode", 80), ("Status", 60), ("ms", 60), ("Größe", 75), ("Angriff", 170), ("Ziel", 700) })
+        foreach (var (t, w) in new[] { ("Zeit", 140), ("Server", 90), ("Quelle", 140), ("IP", 150), ("Benutzer", 150), ("Methode", 80), ("Status", 60), ("ms", 60), ("Größe", 75), ("Angriff", 170), ("Ziel", 700) })
             _list.Columns.Add(t, LogicalToDeviceUnits(w));
         Ui.DoubleBuffer(_list);
         // Beim Verkleinern der Liste fragt Windows noch Zeilen mit altem Index ab, dafür gibt es eine Leerzeile.
@@ -307,7 +307,7 @@ internal sealed class LivePanel : UserControl
     private static ListViewItem Item(LogEvent e)
     {
         static string Cut(string s) => s.Length > 400 ? s[..400] : s;   // ListView zeigt ohnehin nur ~260 Zeichen
-        var it = new ListViewItem([e.Local.ToString("dd.MM. HH:mm:ss.fff"), e.Server, e.Source, e.IpIsProxy ? e.ClientIp + " (Proxy)" : e.ClientIp, e.User, e.Method,
+        var it = new ListViewItem([e.Local.ToString("dd.MM. HH:mm:ss.fff"), e.Server, e.Source, e.IsProxyCheck ? e.ClientIp + " (Proxy-Check)" : e.IpIsProxy ? e.ClientIp + " (Proxy)" : e.ClientIp, e.User, e.Method,
             e.Status > 0 ? e.Status.ToString() : "", e.DurationMs >= 0 ? e.DurationMs.ToString() : "",
             e.Bytes >= 0 ? TrafficStore.Format(e.Bytes) : "", e.Attack, Cut(e.Target)]);
         if (e.IsAttack)
@@ -336,11 +336,14 @@ internal sealed class LivePanel : UserControl
         Row("Zeit (lokal)", e.Local.ToString("dd.MM.yyyy HH:mm:ss.fff"));
         Row("Server / Quelle", $"{e.Server} / {e.Source}");
         if (e.ClientIp.Length > 0)
-            Row("Client-IP", e.ClientIp + (e.IpIsProxy ? "  – nur der Proxy, X-Forwarded-For fehlt im Log" : e.IpVerified ? "" : "  – laut Log, nicht verifiziert"));
+            Row("Client-IP", e.ClientIp + (e.IsProxyCheck ? "  – Verfügbarkeitsprüfung des Proxys, kein Client" : e.IpIsProxy ? "  – nur der Proxy, X-Forwarded-For fehlt im Log" : e.IpVerified ? "" : "  – laut Log, nicht verifiziert"));
         if (e.IsAttack) Row("Angriff", $"{Ui.Name(e.AttackLevel)}: {e.Attack}");
         if (e.Bytes >= 0) Row("Größe", $"eingehend {(e.BytesIn < 0 ? "?" : TrafficStore.Format(e.BytesIn))}, ausgehend {(e.BytesOut < 0 ? "?" : TrafficStore.Format(e.BytesOut))}");
         if (e.Schema is { } s)
-            for (int i = 0; i < s.Names.Length && i < e.Values.Length; i++) Row(s.Names[i], e.Values[i]);
+            {
+            var v = e.Values;
+            for (int i = 0; i < s.Names.Length && i < v.Length; i++) Row(s.Names[i], v[i]);
+        }
         Row("Datei", e.File);
         _raw.Text = e.Raw;
     }
@@ -367,13 +370,14 @@ internal sealed class LivePanel : UserControl
             {
                 var q = new Queue<LogEvent>(); long skip = 0;
                 var det = _app.CreateDetector(false, out _);
+                var pool = new StringPool();
                 foreach (var f in files.Order(StringComparer.OrdinalIgnoreCase))
                 {
                     var kind = LogFileReader.Detect(f);
                     foreach (var e in LogFileReader.Read(f, new LogParser(kind, "Import", Path.GetFileName(f), false, ips), null, null))
                     {
                         cts.Token.ThrowIfCancellationRequested();
-                        det.Process(e); _app.Traffic.Add(e);
+                        det.Process(e); _app.Traffic.Add(e); e.Compact(pool);
                         q.Enqueue(e);
                         if (q.Count > max) { q.Dequeue(); skip++; }
                     }
@@ -403,9 +407,9 @@ internal sealed class LivePanel : UserControl
     {
         // Nur die jüngsten Zeilen ansehen, damit der Hinweis nach der Umstellung wieder verschwindet.
         bool hidden = false;
-        for (int i = _all.Count - 1, n = 0; i >= 0 && n < 500; i--) { var e = _all[i]; if (e.Kind != LogKind.Iis) continue; n++; if (e.IpIsProxy) { hidden = true; break; } }
+        for (int i = _all.Count - 1, n = 0; i >= 0 && n < 500; i--) { var e = _all[i]; if (e.Kind != LogKind.Iis) continue; n++; if (e.IpIsProxy && !e.IsProxyCheck) { hidden = true; break; } }
         int err = _engine?.Sources.Count(s => s.Error.Length > 0) ?? 0;
         _status.Text = $"  {_view.Count:N0} von {_all.Count:N0} Einträgen" + (_engine is null ? "  |  gestoppt" : $"  |  {_rate:N1}/s  |  {_engine.Sources.Count} Quellen")
-            + (err > 0 ? $"  |  {err} Quellen mit Fehler (rot, Details per Mauszeiger)" : "") + (hidden ? "  |  Echte Client-IP fehlt: X-Forwarded-For am Proxy und im IIS aktivieren" : "") + (_pause.Checked ? "  |  PAUSE" : "") + (_filter.Error is { } f ? "  |  " + f : "");
+            + (err > 0 ? $"  |  {err} Quellen mit Fehler (rot, Details per Mauszeiger)" : "") + $"  |  {Environment.WorkingSet >> 20:N0} MB RAM" + (hidden ? "  |  Echte Client-IP fehlt: X-Forwarded-For am Proxy und im IIS aktivieren" : "") + (_pause.Checked ? "  |  PAUSE" : "") + (_filter.Error is { } f ? "  |  " + f : "");
     }
 }
